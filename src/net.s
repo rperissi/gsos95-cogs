@@ -736,7 +736,7 @@ net_start:
         tax
         jmp (@tb-2,x)
 @tb:    .addr ns_w5, ns_cg, ns_fn, ns_mr, ns_md
-@auto:  jsr cg_probe            ; 1. CoGS (nur lesend)
+@auto:  jsr cg_find             ; 1. CoGS (nur lesend), in any slot but 6
         bcs @a2
         jmp ns_cg1
 @a2:    jsr fn_probe            ; 2. FujiNet am SmartPort
@@ -758,7 +758,7 @@ net_start:
         sec
         rts
 
-ns_cg:  jsr cg_probe
+ns_cg:  jsr cg_find
         bcc ns_cg1
         jmp ns_nocard
 ns_cg1: lda #NC_COGS

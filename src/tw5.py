@@ -10,11 +10,15 @@ ADDR = 0x030400; ML = ADDR + lbl['mainloop']
 net = Net(); card = CoGS(net)
 net.dns['secure.test'] = '10.1.1.5'; net.dns['bad.test'] = '10.1.1.6'
 oldrd, oldwr = AppCPU.io_rd, AppCPU.io_wr
+# The card's slot: 3 unless COGS_SLOT says another (the setting stays at 3,
+# so any other slot is found by the scan in cg_find)
+import os
+CIO = 0x80 + 16 * int(os.environ.get('COGS_SLOT', '3'))
 def io_rd(s, r):
-    if 0xB0 <= r <= 0xBF: return card.io_rd(r - 0xB0)
+    if CIO <= r <= CIO + 15: return card.io_rd(r - CIO)
     return oldrd(s, r)
 def io_wr(s, r, v):
-    if 0xB0 <= r <= 0xBF: card.io_wr(r - 0xB0, v); return
+    if CIO <= r <= CIO + 15: card.io_wr(r - CIO, v); return
     oldwr(s, r, v & 0xFF)
 AppCPU.io_rd, AppCPU.io_wr = io_rd, io_wr
 H = b'HTTP/1.0 200 OK\r\nContent-Type: text/html\r\n\r\n'

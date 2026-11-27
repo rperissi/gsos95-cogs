@@ -52,6 +52,38 @@ cg_probe:
 @no:    sec
         rts
 
+; Find the CoGS card: the slot in NCSLOT first, then slots 7, 5, 4, 3, 2, 1.
+; Slot 6 is left out (the IWM answers at $C0E0-$C0EF and a read there moves
+; its phase lines). In any other slot one read of +5 says it is not a CoGS.
+; Found: NCSLOT = its slot, NSLOTX set, C=0. Not found: NCSLOT as it was, C=1
+cg_find:
+        jsr cg_probe
+        bcc @r
+        lda NCSLOT
+        pha
+        ldx #0
+@l:     lda cg_slots,x
+        and #$00FF
+        beq @no
+        phx
+        sta NCSLOT
+        jsr cg_probe
+        plx
+        bcc @ok
+        inx
+        bra @l
+@no:    pla
+        sta NCSLOT
+        sec
+        rts
+@ok:    pla
+        clc
+@r:     rts
+        .pushseg
+        .segment "RODATA"
+cg_slots: .byte 7, 5, 4, 3, 2, 1, 0
+        .popseg
+
 ; Byte A an die Karte (wartet auf Platz)
 cg_put: pha
         ldx NSLOTX
