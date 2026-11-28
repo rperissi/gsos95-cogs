@@ -21,6 +21,9 @@ xf_path_open:
 xf_pl_label:
         jsr pl_label
         rtl
+xf_lnk_icreset:
+        jsr lnk_icreset
+        rtl
 ; ================================================================
 ; GS/OS95: Verknuepfungen auf dem Desktop (*:System:GSOS95.LNK)
 ; ================================================================
@@ -71,6 +74,23 @@ draw_links:
         lda LNKI
         jsr lnk_addr
         sta PB2
+        jsr lnk_ficon           ; its Finder icon from *:Icons, if it has one
+        cmp #$FFFF
+        beq @ti
+        pha
+        lda LX
+        clc
+        adc #8
+        sta CX
+        lda LY
+        dec a
+        sta IY
+        pla
+        JSLF xf_ficon_draw
+        bra @arr
+@ti:    lda LNKI
+        jsr lnk_addr
+        sta PB2
         lda (PB2)               ; Typ -> Symbol
         CALL type_icon
         sta SPR
@@ -79,7 +99,7 @@ draw_links:
         lda LY
         sta SY
         CALL blit4
-        ; kleiner Pfeil unten links = Verknuepfung
+@arr:   ; kleiner Pfeil unten links = Verknuepfung
         lda LX
         sta RX
         lda LY
@@ -161,6 +181,75 @@ draw_links:
         CALL drawstr
         inc LNKI
         jmp @l
+
+; Finder icon of shortcut LNKI (a program's or a document's own icon from
+; an icon file in *:Icons): A = number + 1 for ficon_draw, $FFFF none.
+; Looked up once and kept in lnkicn; lnk_icreset when the list changes.
+        .pushseg
+        .segment "BSS"
+lnkicn: .res LNKMAX*2           ; 0 = not looked up yet
+lnkent: .res ENTSZ              ; the shortcut as a directory entry, for ent_icon
+        .popseg
+lnk_ficon:
+        lda LNKI
+        asl
+        tax
+        lda lnkicn,x
+        beq @find
+        rts
+@find:  lda LNKI
+        jsr lnk_addr
+        sta PB2
+        lda (PB2)
+        sta lnkent              ; type
+        ldy #2
+        lda (PB2),y
+        sta lnkent+E_AUX
+        stz lnkent+E_ICN
+        lda PB2
+        ldx #31
+        jsr pl_label            ; the name: last part of the path
+        ldy #0
+        sep #$20
+        .a8
+        lda STRN
+        sta lnkent+2
+@c:     cpy STRN
+        bcs @e
+        lda (STRP),y
+        sta lnkent+3,y
+        iny
+        bra @c
+@e:     rep #$20
+        .a16
+        lda EP
+        pha
+        lda EP+2
+        pha
+        lda #lnkent
+        sta EP
+        lda MYBANK
+        sta EP+2
+        JSLF xf_ent_icon
+        tay
+        pla
+        sta EP+2
+        pla
+        sta EP
+        lda LNKI
+        asl
+        tax
+        tya
+        sta lnkicn,x
+        rts
+
+lnk_icreset:
+        ldx #LNKMAX*2-2
+@l:     stz lnkicn,x
+        dex
+        dex
+        bpl @l
+        rts
 
 ; Beschriftung der Verknuepfung LNKI -> STRP/STRN (hoechstens 10 Zeichen)
 lnk_label:
@@ -253,6 +342,7 @@ act_link:
         JSLF xf_pl_sel
         JSLF xf_pl_append
         bcs @r
+        jsr lnk_icreset
         JSLF xf_pl_save
         CALL redraw_all
         rts
@@ -265,6 +355,7 @@ lnk_remove:
         JSLF xf_pl_sel
         pla
         JSLF xf_pl_del
+        jsr lnk_icreset
         lda #$FFFF
         sta SEL
         JSLF xf_pl_save

@@ -58,6 +58,7 @@ xf_x4_key:
         .include "cal.inc"
         .include "ed.inc"
         .include "deskpat.s"
+        .include "run.inc"
 
 FARMODE .set 0
         .segment "CODE"

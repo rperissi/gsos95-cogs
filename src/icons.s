@@ -12,6 +12,9 @@ xf_icons_load:
 xf_open_assoc:
         jsr open_assoc
         rtl
+xf_app_find:                    ; for Start > Run (run.inc)
+        jsr app_find
+        rtl
 ; ================================================================
 ; GS/OS95: Finder-Symboldateien ($CA) aus *:Icons
 ; - Programm- und Dokumentsymbole wie im Apple-Finder
@@ -24,6 +27,7 @@ ICFMAX  = 12
 ; ---------- alle Symboldateien laden (einmal beim Start) ----------
 icons_load:
         stz ICN
+        JSLF xf_lnk_icreset     ; shortcuts look their icons up again
         lda #icdir
         sta ico_pb+4
         GSOS $2010,ico_pb       ; Open "*:Icons"

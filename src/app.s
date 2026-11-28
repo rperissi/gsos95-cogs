@@ -714,7 +714,11 @@ on_key:
         bne @wd
         jmp confirm_key
 @wd:    lda WIN
-        cmp #6
+        cmp #8                  ; Run: the field takes typing
+        bne @wd6
+        JSLF xf_run_key
+        rts
+@wd6:   cmp #6
         bne @wd0
         JSLF xf_ctrl_wkey
         rts
@@ -2768,8 +2772,7 @@ wc_run:
         TEXT WX+40,WY+32,t_r1,BLACK
         TEXT WX+14,WY+66,t_r2,BLACK
         SUNKEN WX+50,WY+62,WW-64,14
-        FILL WX+52,WY+64,WW-68,10,WHITE
-        TEXT WX+55,WY+66,t_r3,BLACK
+        JSLF xf_run_draw        ; the field takes typing (run.inc)
         BUTTON WX+WW-136,WY+WH-26,56,15
         TEXTC WX+WW-108,WY+WH-22,t_ok,BLACK
         BUTTON WX+WW-72,WY+WH-26,62,15
@@ -2778,6 +2781,11 @@ wc_run:
 wc_msg:
         ICON WX+14,WY+30,i_help
         lda ERRMSG
+        cmp #24                 ; Run found nothing: text in run.inc (RUNMSG)
+        bne @tab
+        JSLF xf_run_msg
+        jmp okbtn
+@tab:   lda ERRMSG
         asl
         tax
         lda LANG
@@ -3939,7 +3947,11 @@ on_click:
         bne @n6
         JSLF xf_ctrl_click
         rts
-@n6:    cmp #7
+@n6:    cmp #8                  ; Run: OK opens what was typed
+        bne @n8
+        JSLF xf_run_click
+        rts
+@n8:    cmp #7
         bcc @nd
         HIT WX+40,WY+WH-26,WW-48,15
         bcc @nd
