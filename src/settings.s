@@ -885,8 +885,9 @@ sdlg_init:
 @d:     sta sval
         lda #$33
         jsr rdbp
-        and #1
+        jsr ms_isfast
         sta sval+2
+        sta sval+10             ; the box as it was found
         rts
 @i18:   lda #$1E
         jsr rdbp
@@ -966,9 +967,13 @@ sdlg_ok:
         ldx #$2E
         jsr wrbp
         lda sval+2
+        cmp sval+10
+        beq @msk                ; box not touched: the stored speed stays as it is
+        jsr ms_value
         ldx #$33
         jsr wrbp
-        jsr setup_dbl
+        jsr ms_apply
+@msk:   jsr setup_dbl
         bra @done
 @o18:   lda sval
         ldx #$1E
@@ -985,6 +990,57 @@ sdlg_ok:
         TOOL $2C03              ; SysBeep zur Kontrolle
 @done:  CALL win_pop
         CALL redraw_all
+        rts
+
+; Mouse speed, Battery RAM $33. ROM 01 keeps 0 (slow) or 1 (fast) and sends
+; the mouse ADB handler value+1. ROM 3 keeps 0 to 4 (slowest to fastest) and
+; sends handler 2, the mouse's high resolution, from 2 up
+; (KEYMICRO.CP.RESET PANELFDB). C=1: ROM 3 or later
+ms_rom3:
+        sep #$20
+        lda f:$FFFB59           ; ROM version, 01 or 03
+        cmp #3
+        rep #$20
+        rts
+; stored value A -> A = 1 when it is a fast one
+ms_isfast:
+        and #$00FF
+        sta TMP
+        jsr ms_rom3
+        lda TMP
+        bcc @r1
+        cmp #2
+        lda #0
+        rol
+        rts
+@r1:    and #1
+        rts
+; box A (0/1) -> the value to store
+ms_value:
+        cmp #0
+        beq @r
+        jsr ms_rom3
+        lda #1
+        bcc @r
+        lda #3                  ; "Fast" in Apple's General panel
+@r:     rts
+; The firmware reads the stored settings again and tells the keyboard
+; micro, so the mouse changes speed now and not at the next restart.
+; This is what Apple's Control Panel does after a panel that asks for it
+; (ToBRAMSetup with C=1: everything but the slots)
+ms_apply:
+        phb
+        pea $0000
+        plb
+        plb
+        php
+        sep #$30
+        sec
+        jsl $E10094
+        plp
+        .a16
+        .i16
+        plb
         rts
 
 ; Randfarbe A sofort setzen ($C034, untere 4 Bit)

@@ -354,6 +354,12 @@ class AppCPU(CPU):
         full = (s.PBR << 16) | s.PC
         if full == 0xE10000:
             s.icount += 1; return s.tool(s.X)
+        if full == 0xE10094:   # ToBRAMSetup: mode, carry and data bank at the call are kept
+            s.icount += 1
+            s.bramsetup = getattr(s, 'bramsetup', []) + [(s.M, s.XF, s.C, s.DBR, BRAM.get(0x33))]
+            lo = s.pull(); hi = s.pull(); bank = s.pull()
+            s.PC = ((hi << 8 | lo) + 1) & 0xFFFF; s.PBR = bank
+            return
         if full == 0xE100B0:
             s.icount += 1
             lo = s.pull(); hi = s.pull(); bank = s.pull()
