@@ -513,6 +513,14 @@ start:
         jsr cur_show            ; Mal (Laufwerke abfragen kann dauern)
         JSLF xf_win_restore
         jsr redraw_all
+        ; CoGS fork: the card's ROM puts "CoGS Config" in the Control-Apple-Esc
+        ; menu once the Window Manager is started (its sign that the desktop
+        ; is up). GS/OS95 starts it with the first desk accessory; with a CoGS
+        ; card in the machine it is started here, so the CDA is there from boot
+        JSLF xf_cg_there
+        bcs @nocg
+        jsr desk_init
+@nocg:
         JSLF xf_boot_chime          ; Startklang nur kurz nach dem Einschalten
         JSLF xf_idle_reset
 

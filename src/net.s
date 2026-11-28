@@ -127,6 +127,10 @@ xf_cg_tool:     jsr cg_tool         ; CoGS: one command and its reply (doscogs.i
         rtl
 xf_cg_flush:    jsr cg_flush
         rtl
+; C=0: there is a CoGS card in the machine (register reads only)
+xf_cg_there:
+        jsr cg_find
+        rtl
 ; ---------- the CoGS panel (cogspanel.inc) ----------
 ; C=0: there is a CoGS card and the panel may talk to it. C=1: A=1 no card
 ; (or no memory for the buffer bank), A=2 the network runs on another card

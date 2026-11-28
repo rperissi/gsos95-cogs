@@ -38,6 +38,7 @@ def tab(n): click(WX0 + 6 + 54 * n + 26, WY0 + 24)
 def button(n): click(WX0 + 62 + 60 * n + 27, WY0 + 158)
 
 cpu = boot(); settle()
+check(w('NDAON') == 1, 'a CoGS card in the machine: the desk tools are started at startup (for the card\'s CDA)')
 click(67, 193)
 check(w('WIN') == 6, 'Settings window open (WIN %d)' % w('WIN'))
 pic('panel-settings')
