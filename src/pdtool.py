@@ -162,6 +162,35 @@ class Vol:
         fc = struct.unpack_from('<H', s.d, hb + 4 + 0x21)[0]
         struct.pack_into('<H', s.d, hb + 4 + 0x21, fc + 1)
 
+    def add_ext_file(s, dirpath, name, ftype, aux, data, rsrc, template=None):
+        """A file with a data fork and a resource fork (storage type 5)"""
+        dst, dkey_, dused = s.write_fork(data)
+        rst, rkey, rused = s.write_fork(rsrc)
+        xb = s.alloc(); ext = bytearray(512)
+        ext[0] = dst; ext[1:3] = struct.pack('<H', dkey_); ext[3:5] = struct.pack('<H', dused)
+        ext[5:8] = struct.pack('<I', len(data))[:3]
+        ext[256] = rst; ext[257:259] = struct.pack('<H', rkey); ext[259:261] = struct.pack('<H', rused)
+        ext[261:264] = struct.pack('<I', len(rsrc))[:3]
+        s.setblk(xb, ext)
+        dkey = s.lookup(dirpath)[2]['key'] if dirpath else 2
+        b = dkey; first = True; slot = None
+        while b and slot is None:
+            bd = s.blk(b)
+            for i in range(13):
+                if first and i == 0: continue
+                if not (bd[4 + i * 39] >> 4): slot = (b, 4 + i * 39); break
+            first = False
+            if slot is None: b = struct.unpack_from('<H', bd, 2)[0]
+        assert slot, 'Verzeichnis voll'
+        dt = template[0x18:0x1C] if template else bytes(4)
+        e = bytes([0x50 | len(name)]) + name.upper().encode().ljust(15, b'\0') + bytes([ftype]) \
+            + struct.pack('<HH', xb, 1 + dused + rused) + struct.pack('<I', 512)[:3] + dt + bytes([0, 0, 0xE3]) \
+            + struct.pack('<H', aux) + dt + struct.pack('<H', dkey)
+        s.d[slot[0] * 512 + slot[1]: slot[0] * 512 + slot[1] + 39] = e
+        hb = dkey * 512
+        fc = struct.unpack_from('<H', s.d, hb + 4 + 0x21)[0]
+        struct.pack_into('<H', s.d, hb + 4 + 0x21, fc + 1)
+
     def delete(s, path):
         b, off, i = s.lookup(path)
         if i['st'] == 5:

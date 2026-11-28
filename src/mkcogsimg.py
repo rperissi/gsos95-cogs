@@ -12,10 +12,24 @@
 #     in any program that starts the Window Manager, so it came up when
 #     CoGS Web started and stayed until GS/OS95 was back
 #
-#   python3 mkcogsimg.py <image in> <image out> <CoGS.Web file> [GSOS95.S16]
+#   - the CoGS control panel goes to *:System:CDevs, next to Apple's, when
+#     a CoGS disk is given (--cogsdisk). Settings > More opens Apple's
+#     Control Panel, which lists it
+#   - what the system loads at every start and a machine that starts from
+#     a CoGS card has no use for is set inactive, or taken out where there
+#     is no inactive (TRIM below; --no-trim leaves all of it as it is)
 #
-# The image given is not changed. CoGS.Web is not part of this repository;
-# it is the program from the CoGS Web disk.
+#   - GSOS95.INIT, BOOT95 and START.GS.OS are replaced by the ones built
+#     in this tree when the image has other bytes
+#
+#   python3 mkcogsimg.py [--cogsdisk <cogsall.2mg>] [--cdev <file>] [--no-trim]
+#                        <image in> <image out> <CoGS.Web file> [GSOS95.S16]
+#
+# --cdev takes a control panel as a file on the Mac with its resource fork
+# (what the ORCA build leaves) in place of the one on the CoGS disk.
+#
+# The image given is not changed. CoGS.Web and the control panel are not
+# part of this repository; they are on the CoGS disk.
 import struct, sys
 sys.path.insert(0, sys.path[0])
 from pdtool import Vol
@@ -25,6 +39,53 @@ LNKSZ = 72                      # plist.s: type, aux type, path (length word + c
 LNKMAX, PRGMAX = 6, 12
 APPNAME = 'CoGS.Web'
 INACTIVE = ['SYSTEM/DESK.ACCS/MR.APPLE', 'SYSTEM/DESK.ACCS/DESKMAKER']
+
+# Read at every start of the 2.1.47 image and of no use when the machine
+# starts from a CoGS card. The numbers are the blocks each one cost in a
+# start on a ROM 01 IIgs from the card (3,163 block reads in all, about 55
+# seconds of reading). Inactive is the Finder's Inactive box (bit 15 of the
+# aux type): the file stays and one tick brings it back.
+TRIM_INACTIVE = [
+    # drives no CoGS machine starts from; an Apple SCSI card needs them
+    ('SYSTEM/DRIVERS/SCSI.MANAGER', 21),
+    ('SYSTEM/DRIVERS/SCSIHD.DRIVER', 35),
+    ('SYSTEM/DRIVERS/SCSICD.DRIVER', 31),
+    # file systems for CD-ROM and for 5.25 inch DOS and Pascal disks
+    ('SYSTEM/FSTS/HS.FST', 22),
+    ('SYSTEM/FSTS/DOS3.3.FST', 49),
+    ('SYSTEM/FSTS/DOS3.2.FST', 46),
+    ('SYSTEM/FSTS/RDOS3.3.FST', 17),
+    # AppleShare aliases
+    ('SYSTEM/SYSTEM.SETUP/EASYMOUNT', 20),
+    # Marinetti's serial and AppleTalk link layers. Uthernet, Uthernet II
+    # and CoGS stay
+    ('SYSTEM/TCPIP/PPP', 40),
+    ('SYSTEM/TCPIP/PPP.SCRIPTED', 41),
+    ('SYSTEM/TCPIP/SLIP', 28),
+    ('SYSTEM/TCPIP/DIRECT.CONNECT', 23),
+    ('SYSTEM/TCPIP/MACIP', 20),
+    # desk accessories: a sound chip viewer, the ZipGS panel, a game
+    # patcher, the ShadowWrite editor. Control Panel stays
+    ('SYSTEM/DESK.ACCS/DOCVU.CDA', 39),
+    ('SYSTEM/DESK.ACCS/FTA.SUPERZIP', 25),
+    ('SYSTEM/DESK.ACCS/GAMEHACKER', 6),
+    ('SYSTEM/DESK.ACCS/HERMES', 79),
+]
+# Icon files have no inactive. GS/OS95 reads every one in *:Icons at its
+# start and keeps it in memory; this one is 69 KB of icons for shareware
+# games that are not on the image
+TRIM_DELETE = [
+    ('ICONS/SWAREGAME.ICONS', 138),
+]
+CDEV = 'SYSTEM/CDEVS/COGS'
+CDEVNAME = 'CoGS'
+
+def prodos_part(d):
+    # a 2IMG file carries the volume behind a header
+    if d[:4] == b'2IMG':
+        off, ln = struct.unpack_from('<II', d, 0x18)
+        return d[off:off + ln]
+    return d
 
 def case_bits(name):
     # GS/OS keeps lower case in the two version bytes: bit 15 set, bit 14 the first character
@@ -36,8 +97,8 @@ def case_bits(name):
 def set_case(v, path, name):
     b, off, _ = v.lookup(path)
     w = case_bits(name)
-    v.d[b * 512 + off + 0x1C] = w >> 8
-    v.d[b * 512 + off + 0x1D] = w & 0xFF
+    v.d[b * 512 + off + 0x1C] = w & 0xFF        # a word, low byte first
+    v.d[b * 512 + off + 0x1D] = w >> 8
 
 def entry(ftype, aux, path):
     p = path.encode()
@@ -66,10 +127,18 @@ def add_to_list(v, fname, maxn, ent, path):
     set_case(v, 'SYSTEM/' + fname, fname)
 
 def main():
-    if len(sys.argv) < 4:
-        print(__doc__ or 'usage: mkcogsimg.py <image in> <image out> <CoGS.Web> [GSOS95.S16]'); sys.exit(1)
-    src, dst, web = sys.argv[1:4]
-    app = sys.argv[4] if len(sys.argv) > 4 else 'GSOS95.S16'
+    args = sys.argv[1:]
+    trim, cogsdisk, cdevfile = True, None, None
+    while args and args[0].startswith('--'):
+        o = args.pop(0)
+        if o == '--no-trim': trim = False
+        elif o == '--cogsdisk' and args: cogsdisk = args.pop(0)
+        elif o == '--cdev' and args: cdevfile = args.pop(0)
+        else: print('unknown option %s' % o); sys.exit(1)
+    if len(args) < 3:
+        print('usage: mkcogsimg.py [--cogsdisk <cogsall.2mg>] [--cdev <file>] [--no-trim] <image in> <image out> <CoGS.Web> [GSOS95.S16]'); sys.exit(1)
+    src, dst, web = args[0:3]
+    app = args[3] if len(args) > 3 else 'GSOS95.S16'
     v = Vol(open(src, 'rb').read())
 
     # the app, as update_app.py does it
@@ -102,10 +171,50 @@ def main():
             v.d[b * 512 + off + 0x20] |= 0x80
             print('inactive: %s' % name)
 
-    # the boot picture files built in this tree (boot95x.s, early.s), when
-    # the image has other bytes. File type, aux type and dates stay
+    # the CoGS control panel, both forks, as it is on the CoGS disk
+    if cogsdisk or cdevfile:
+        ctmpl, caux = None, 0x0000
+        if cogsdisk:
+            cv = Vol(prodos_part(open(cogsdisk, 'rb').read()))
+            ce = cv.lookup(CDEV)
+            assert ce, '%s is not on %s' % (CDEV, cogsdisk)
+            cb, coff, ci = ce
+            ctmpl = bytes(cv.d[cb * 512 + coff:cb * 512 + coff + 39])
+            cdata, crsrc = cv.read(ci)
+            assert ci['st'] == 5 and ci['type'] == 0xC7 and crsrc, 'not a control panel file'
+            caux = ci['aux']
+        if cdevfile:
+            cdata = open(cdevfile, 'rb').read()
+            crsrc = open(cdevfile + '/..namedfork/rsrc', 'rb').read()
+            assert crsrc, '%s has no resource fork' % cdevfile
+        if v.lookup(CDEV): v.delete(CDEV)
+        v.add_ext_file('SYSTEM/CDEVS', CDEVNAME.upper(), 0xC7, caux, cdata, crsrc, template=ctmpl)
+        set_case(v, CDEV, CDEVNAME)
+        d2, r2 = v.read(v.lookup(CDEV)[2])
+        assert d2 == cdata and r2 == crsrc
+        print('control panel: %s (%d bytes of resources)' % (CDEV, len(crsrc)))
+
+    # the trim
+    saved = 0
+    if trim:
+        for name, blocks in TRIM_INACTIVE:
+            e = v.lookup(name)
+            if not e: print('not in the image: %s' % name); continue
+            b, off, _ = e
+            v.d[b * 512 + off + 0x20] |= 0x80
+            saved += blocks
+        for name, blocks in TRIM_DELETE:
+            if not v.lookup(name): print('not in the image: %s' % name); continue
+            v.delete(name)
+            saved += blocks
+        print('trim: %d inactive, %d taken out, about %d block reads less at a start' % (len(TRIM_INACTIVE), len(TRIM_DELETE), saved))
+
+    # the system files built in this tree, when the image has other bytes:
+    # the boot picture (boot95x.s, early.s) and GSOS95.INIT (init95/).
+    # File type, aux type and dates stay
     here = sys.path[0]
-    for bpath, fn in (('SYSTEM/BOOT95', 'boot95x/BOOT95'), ('SYSTEM/START.GS.OS', 'sys/START.GS.OS.95')):
+    for bpath, fn in (('SYSTEM/BOOT95', 'boot95x/BOOT95'), ('SYSTEM/START.GS.OS', 'sys/START.GS.OS.95'),
+                      ('SYSTEM/SYSTEM.SETUP/GSOS95.INIT', 'init95/GSOS95.INIT')):
         new = open(here + '/' + fn, 'rb').read()
         e = v.lookup(bpath)
         if not e:
