@@ -2536,8 +2536,12 @@ draw_title:
         JSLF xf_web_title
         rts
 @t28:   cmp #28                 ; Editor: Dateiname
-        bne @t21
+        bne @t29
         JSLF xf_ed_title
+        rts
+@t29:   cmp #29                 ; CoGS panel (cogspanel.inc)
+        bne @t21
+        JSLF xf_pn_title
         rts
 @t21:   cmp #19                 ; Fortschritt beim Loeschen
         bne @t19
@@ -2669,7 +2673,7 @@ titles: .word 0,ti_1,ti_2,ti_3,ti_4,ti_5,ti_6,ti_7,ti_8,ti_9,ti_10,ti_11,ti_12,t
 titles_en: .word 0,ti_1_en,ti_2_en,ti_3_en,ti_4_en,ti_5_en,ti_6_en,ti_7_en,ti_8_en,ti_9_en,ti_10_en,ti_11_en,ti_12_en,ti_13_en,ti_14_en,ti_15_en,ti_16_en,ti_17_en,ti_18_en,ti_19_en,ti_20_en,ti_21_en,ti_22_en,ti_23_en,ti_24_en,ti_25_en,ti_26_en,ti_27_en,ti_28_en
 
 ; ================= Fenster =================
-wincont: .word 0,wc_explorer,wc_papier,wc_lies,wc_explorer,wc_view_m,wc_ctrl_m,wc_info,wc_run,wc_msg,wc_quit,wc_edit,wc_confirm,wc_props,wc_access,wc_sdlg_m,wc_sdlg_m,wc_sdlg_m,wc_sdlg_m,wc_prog_m,wc_mine,wc_web,wc_ndlg,wc_ndlg,wc_ndlg,wc_ndlg,wc_ndlg,wc_ndlg,wc_ndlg
+wincont: .word 0,wc_explorer,wc_papier,wc_lies,wc_explorer,wc_view_m,wc_ctrl_m,wc_info,wc_run,wc_msg,wc_quit,wc_edit,wc_confirm,wc_props,wc_access,wc_sdlg_m,wc_sdlg_m,wc_sdlg_m,wc_sdlg_m,wc_prog_m,wc_mine,wc_web,wc_ndlg,wc_ndlg,wc_ndlg,wc_ndlg,wc_ndlg,wc_ndlg,wc_ndlg,wc_ndlg
 wc_mine: JSLF xf_mine_draw
         rts
 wc_web: JSLF xf_web_draw

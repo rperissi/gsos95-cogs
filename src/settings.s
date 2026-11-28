@@ -34,7 +34,7 @@ CPCW  = 68
 CPCH  = 36
 CPX0  = WX+12
 CPY0  = WY+32
-CPN   = 7                       ; Eintraege
+CPN   = 8                       ; Eintraege (7: CoGS, drawn by cogspanel.inc)
 
 ; ---------- Fenster "Systemsteuerung" ----------
         .pushseg
@@ -50,9 +50,16 @@ wc_ctrl:
 @l:     lda CPI
         cmp #CPN
         bcc @go
-        TEXT WX+8,WY+WH-14,t_obj7,BLACK
+        JSLF xf_pn_cpobj
         rts
 @go:    jsr cp_cell             ; IX/IY = Zellenecke
+        lda CPI
+        cmp #7                  ; CoGS: its own gear and name
+        bne @std
+        JSLF xf_pn_cell
+        inc CPI
+        jmp @l
+@std:
         lda IX
         clc
         adc #22
@@ -277,7 +284,11 @@ cp_kind: .word 16, 17, 15, 18
         .popseg
 cp_open:
         sta CPSEL
-        cmp #6                  ; Netzwerk
+        cmp #7                  ; CoGS panel
+        bne @n7
+        JSLF xf_pn_open
+        rts
+@n7:    cmp #6                  ; Netzwerk
         bne @nn
         JSLF xf_ndlg_init
         lda #22

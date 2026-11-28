@@ -31,6 +31,10 @@ CXTMO:  .res 2                  ; ticks to wait for each reply byte
 CXERR:  .res 2                  ; the card's error code from $93 (0 = none)
 CXLEN:  .res 2                  ; length of the reply
 CXI:    .res 2
+CXRAW:  .res 2                  ; bytes sent after CXPRE from the buffer bank at CXSRC
+CXSRC:  .res 2
+CXDST:  .res 2                  ; not 0: the reply goes to the buffer bank at CXDST
+CXDMAX: .res 2                  ; and this many bytes of it are kept
         .popseg
 CXMAX   = 96                    ; reply bytes kept (in DSBUF_, dos.inc)
 
@@ -575,17 +579,21 @@ cg_poll:
         rts
 
 ; ---------- one command, one reply (the network tools in doscogs.inc) ----------
-; CXOP = code, CXPN bytes from CXPRE, then the name in WB_HOST if CXHOST.
+; CXOP = code, CXPN bytes from CXPRE, then the name in WB_HOST if CXHOST,
+; then CXRAW bytes from the buffer bank at CXSRC (the panel's Wi-Fi join).
 ; Waits for the frame CXOP+$80 and keeps its first CXMAX bytes in DSBUF_,
-; length in CXLEN. C=1: NERR is set; CXERR = the card's error code if it
+; or with CXDST set its first CXDMAX bytes in the buffer bank at CXDST.
+; Length in CXLEN. C=1: NERR is set; CXERR = the card's error code if it
 ; answered with ERROR ($93), 0 for a timeout or Esc
 cg_tool:
         stz CXERR
         stz CXLEN
-        stz CXI
         lda CXTMO
         sta CGTMO
-        ldx CXPN
+        lda CXPN
+        clc
+        adc CXRAW
+        sta CXI
         lda CXHOST
         beq @n
         jsr net_ptr
@@ -593,9 +601,11 @@ cg_tool:
         lda [PSRC],y
         and #$00FF
         clc
-        adc CXPN
-        tax
-@n:     lda CXOP
+        adc CXI
+        sta CXI
+@n:     ldx CXI
+        stz CXI
+        lda CXOP
         jsr cg_hdr_out
 @p:     ldx CXI
         cpx CXPN
@@ -605,10 +615,25 @@ cg_tool:
         inc CXI
         bra @p
 @h:     lda CXHOST
-        beq @w
+        beq @raw
         jsr cg_host
+@raw:   stz CXI
+@q:     lda CXI
+        cmp CXRAW
+        bcs @w
+        jsr net_ptr
+        lda CXI
+        clc
+        adc CXSRC
+        tay
+        lda [PSRC],y
+        and #$00FF
+        jsr cg_put
+        inc CXI
+        bra @q
 @w:     jsr cg_hdr
-        bcs @r
+        bcc *+3
+        rts
         lda CGOP
         eor CXOP
         cmp #$0080
@@ -635,11 +660,27 @@ cg_tool:
         bcs @d
         jsr cg_get
         bcs @r
+        ldx CXDST
+        bne @big
         ldx CXI
         cpx #CXMAX
         bcs @s
         sep #$20
         sta DSBUF_,x
+        rep #$20
+        bra @s
+@big:   ldx CXI
+        cpx CXDMAX
+        bcs @s
+        pha
+        jsr net_ptr
+        lda CXI
+        clc
+        adc CXDST
+        tay
+        pla
+        sep #$20
+        sta [PSRC],y
         rep #$20
 @s:     inc CXI
         bra @g

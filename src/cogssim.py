@@ -22,6 +22,16 @@ class CoGS:
         s.after = {}               # op -> (count, function): called after that many of op
         s.hook = None              # called with every op (tests skip PING's one second wait with it)
         s.seen = {}
+        # the panel (cogspanel.inc)
+        s.ssid = b'Labor' if wifi else b''      # the network the card is on
+        s.rssi = 0xC8
+        s.nets = [(-48, 1, b'Labor'), (-71, 1, b'Gast'), (-83, 0, b'Cafe offen')]
+        s.psk = {b'Labor': b'geheim', b'Gast': b'gast1234'}   # what each secured network wants
+        s.saved = None             # (ssid, password) of the last WIFI_SAVE
+        s.joins = []
+        s.scanbusy = 0             # this many scans answer BUSY first
+        s.mounts = {}              # unit -> URL
+        s.ltime = (1, 1, 0)        # LOCALTIME: valid, auto, seconds since 1904 (local)
     def ip4(s, host):
         ip = s.net.dns.get(host)
         if ip is None and host.replace('.', '').isdigit(): ip = host
@@ -65,11 +75,31 @@ class CoGS:
         if op == 0x00: s.frame(0x80, bytes([1, 31, 4, 0xFF]))
         elif op == 0x08:
             ip = bytes([192, 168, 2, 77]); sub = bytes([255, 255, 255, 0]); gw = bytes([192, 168, 2, 1])
-            ssid = b'Labor' if s.wifi else b''
+            ssid = s.ssid
             ll = bytes(6) if s.gsip is None else bytes([1, 0]) + s.gsip
-            s.frame(0x88, bytes([s.link]) + ip + sub + gw + gw + s.dns2 + s.mac + bytes([0xC8, len(ssid)]) + ssid + ll)
+            s.frame(0x88, bytes([s.link]) + ip + sub + gw + gw + s.dns2 + s.mac + bytes([s.rssi if ssid else 0, len(ssid)]) + ssid + ll)
         elif op == 0x01:
-            s.frame(0x81, bytes([s.link, 192, 168, 2, 77, 0xC8]) + struct.pack('<H', 212) + bytes([len(s.socks)]))
+            s.frame(0x81, bytes([s.link, 192, 168, 2, 77, s.rssi]) + struct.pack('<H', 212) + bytes([len(s.socks)]))
+        elif op == 0x02:            # WIFI_SCAN
+            if s.scanbusy: s.scanbusy -= 1; s.frame(0x93, bytes([0xFF, 15, 0])); return
+            s.frame(0x82, bytes([len(s.nets)]) + b''.join(bytes([r & 0xFF, a, len(n)]) + n for r, a, n in s.nets))
+        elif op in (0x03, 0x04):    # WIFI_JOIN / WIFI_SAVE: ssid_len, ssid, psk_len, psk
+            ssid = p[1:1 + p[0]]; psk = p[2 + p[0]:2 + p[0] + p[1 + p[0]]]
+            if len(p) != 2 + len(ssid) + len(psk): s.frame(0x93, bytes([0xFF, 9, 0])); return
+            if op == 0x04: s.saved = (ssid, psk); s.frame(0x84, bytes([0])); return
+            s.joins.append((ssid, psk))
+            net = [x for x in s.nets if x[2] == ssid]
+            if net and (net[0][1] == 0 or s.psk.get(ssid) == psk):
+                s.ssid = ssid; s.rssi = net[0][0] & 0xFF; s.link = 2; s.frame(0x83, bytes([0]))
+            else:
+                s.ssid = b''; s.link = 0; s.frame(0x83, bytes([1]))
+        elif op == 0x0F:            # LOCALTIME
+            s.frame(0x8F, bytes([s.ltime[0], s.ltime[1]]) + struct.pack('<I', s.ltime[2]))
+        elif op == 0x56:            # VOL_MOUNT_GET: unit
+            u = p[0]
+            if not 1 <= u <= 8: s.frame(0xD6, bytes([9, u, 0])); return
+            url = s.mounts.get(u, b'')
+            s.frame(0xD6, bytes([0, u, len(url)]) + url)
         elif op == 0x0B:
             host = p.decode(); ip = s.net.dns.get(host)
             s.net.log.append(('cresolve', host))

@@ -306,6 +306,8 @@ c_cmd:  ldy #900
 c_cmdy: sta CXOP
         stx CXPN
         sty CXTMO
+        stz CXRAW               ; the panel's extras (cogspanel.inc) stay off
+        stz CXDST
         lda #1
         sta CXHOST
         JSLF xf_cg_tool
@@ -313,6 +315,8 @@ c_cmdy: sta CXOP
 c_cmd0: sta CXOP
         stz CXPN
         stz CXHOST
+        stz CXRAW
+        stz CXDST
         lda #900
         sta CXTMO
         JSLF xf_cg_tool

@@ -123,11 +123,11 @@ nt_set:
         jsr nt_addh
         jsr nt_date
         jsr nt_dst
-        bcc @set
+        bcc nt_wr
         lda #1
         jsr nt_addh
         jsr nt_date
-@set:   lda NT_M                ; WriteTimeHex(MonatTag, JahrStunde, MinuteSekunde)
+nt_wr:  lda NT_M                ; WriteTimeHex(MonatTag, JahrStunde, MinuteSekunde)
         xba
         ora NT_D
         dec a

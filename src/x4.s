@@ -26,23 +26,33 @@ x4_kb:  sta LP2                 ; LP2 = A in dieser Bank
         sta LP2+2
         rts
 
-; Fensterarten 27 (Datum/Uhrzeit) und 28 (Editor)
+; Fensterarten 27 (Datum/Uhrzeit), 28 (Editor) und 29 (CoGS panel)
 xf_x4_draw:
         lda WIN
+        cmp #29
+        beq @p
         cmp #28
         beq @e
         jsr xf_cal_draw
         rtl
 @e:     jsr xf_ed_draw
         rtl
+@p:     jsr pn_draw
+        rtl
 xf_x4_click:
         lda WIN
+        cmp #29
+        bne *+5
+        jmp pn_click
         cmp #28
         beq @e
         jmp xf_cal_click
 @e:     jmp xf_ed_click
 xf_x4_key:
         lda WIN
+        cmp #29
+        bne *+5
+        jmp pn_key
         cmp #28
         beq @e
         jmp xf_cal_key
@@ -59,6 +69,7 @@ xf_x4_key:
         .include "ed.inc"
         .include "deskpat.s"
         .include "run.inc"
+        .include "cogspanel.inc"
 
 FARMODE .set 0
         .segment "CODE"
