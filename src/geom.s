@@ -995,7 +995,17 @@ win_tbar_click:
         jsr inrect
         bcs @t
         rts
-@t:     jsr is_resz
+@t:     lda #14                 ; the left end of the title, where Windows has its
+        sta RW                  ; window menu box: clicked twice, the window closes
+        jsr inrect
+        bcc @t2
+        lda #$7FF1
+        JSLF xf_dblclick
+        bcc @drag
+        jsr close_win
+        sec
+        rts
+@t2:    jsr is_resz
         bcc @drag
         lda #$7FF0              ; Doppelklick auf die Titelleiste = maximieren
         JSLF xf_dblclick
