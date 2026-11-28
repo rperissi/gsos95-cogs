@@ -596,8 +596,15 @@ wd_click:
         and #F_HILITE           ; inaktives Fenster: erst nach vorn holen lassen
         beq @no
         jsr wd_inbtn
+        bcs @cl
+        jsr wd_inmenu           ; CoGS fork: the left end of the title, clicked
+        bcc @no                 ; twice, closes the window as in our own windows
+        lda fwptr               ; (geom.s). The first click goes on to the
+        and #$00FF              ; accessory as before
+        ora #$7E00
+        JSLF xf_dblclick
         bcc @no
-        lda #$00E1              ; Zeichenroutinen wieder auf den Bildschirm
+@cl:    lda #$00E1              ; Zeichenroutinen wieder auf den Bildschirm
         sta PTR+2
         CALL cur_hide           ; Mauszeiger weg, bevor das Fenster verschwindet
         lda fwptr+2
@@ -622,6 +629,26 @@ wd_onscr:
         lda WCT
         bmi @o
         cmp #187
+        bcs @o
+        sec
+        rts
+@o:     clc
+        rts
+; CoGS fork: mouse (EVREC) in the left 14 dots of the title? C=1 yes
+wd_inmenu:
+        jsr wd_onscr
+        bcs *+3
+        rts
+        lda EVREC+12
+        sec
+        sbc WFL
+        bmi @o
+        cmp #14
+        bcs @o
+        lda EVREC+10
+        cmp WFT
+        bcc @o
+        cmp WCT
         bcs @o
         sec
         rts

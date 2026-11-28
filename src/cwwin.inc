@@ -37,6 +37,8 @@ CWRB    = 153                   ; bytes of a kept row (306 pixels)
 CWPW    = 306                   ; the page's width
 CWBARW  = 6                     ; our scroll bar
 CWLABW  = 50                    ; the words at the right of the status line
+CWLABR  = 8                     ; room at their right for the window's size grip (geom.s:
+                                ; three dots, the top one 9 dots from the edge)
 
 .macro OWN                      ; the data bank is this one
         phb
@@ -1229,7 +1231,7 @@ cw_bar: jsr cw_barrect
 cw_labrect:
         lda CW
         clc
-        adc #.loword(WX-6-CWLABW)
+        adc #.loword(WX-6-CWLABR-CWLABW)
         sta RX
         lda CH
         clc
@@ -1293,7 +1295,7 @@ cw_stdraw:
         cpx #NC_COGS
         bne @w
         sec
-        sbc #CWLABW
+        sbc #CWLABW+CWLABR
 @w:     sta RW
         lda #8
         sta RH
