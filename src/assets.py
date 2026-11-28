@@ -81,7 +81,7 @@ T = [  # name, deutsch, english, bold, scale
  ("t_logo","GS/OS95","GS/OS95",True,4),
  ("t_ed","Apple IIgs Edition","Apple IIgs Edition",True,1),
  ("t_by","Created by Marc Golombeck","Created by Marc Golombeck",False,1),
- ("t_build","Build v"+__import__('splashgrad').BUILD,"Build v"+__import__('splashgrad').BUILD,False,1),
+ ("t_build","Build v"+__import__('splashgrad').LABEL,"Build v"+__import__('splashgrad').LABEL,False,1),
  ("t_down","GS/OS95 wird heruntergefahren...","GS/OS95 is shutting down...",True,1),
  ("t_up","Aufwärts","Up",False,1),
  ("t_lt","<","<",False,1),
@@ -349,6 +349,14 @@ for name, de, en, bold, scale in T:
         emit("%s_en = %s" % (name, name))
     else:
         emit_text(name + "_en", en, bold, scale)
+
+# CoGS fork: the fallback picture in START.GS.OS has room for Marc's build
+# line and no more (boot95.cfg, 10 bytes short for the fork's). Its sprite
+# goes to a file of its own for boot95/gen.py, so START.GS.OS stays as it is
+_keep = out; out = []
+emit_text("t_build", "Build v" + __import__('splashgrad').BUILD, False, 1)
+open('boot95/build_n.inc', 'w').write("\n".join(out) + "\n")
+out = _keep
 
 for lang, lst in (("", NOTE_DE), ("_en", NOTE_EN)):
     emit("note_tab%s:" % lang)

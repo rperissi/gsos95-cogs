@@ -9,6 +9,11 @@ STEP = 77                      # Stufe(y) = y*77/256 -> 0..59
 # Fuellbyte je (Mischstufe, Zeile gerade/ungerade); $C = Farbe 12, $D = Farbe 13
 FILLB = [0xCC, 0xCC, 0xCD, 0xCC, 0xCD, 0xDC, 0xDD, 0xDC]
 BUILD = open(__import__('os').path.join(__import__('os').path.dirname(__file__), 'BUILD')).read().strip()
+# CoGS fork: the fork's own counter (file COGSBUILD) follows Marc's build
+# number wherever the build is shown: "2.1.47 CoGS 1.0". BUILD itself stays
+# Marc's three numbers, the update check compares those
+COGS = open(__import__('os').path.join(__import__('os').path.dirname(__file__), 'COGSBUILD')).read().strip()
+LABEL = BUILD + (' CoGS ' + COGS if COGS else '')
 def level(y): return (y * STEP) >> 8
 def scb(y): return 1 + level(y) // 4
 def fill(y): return FILLB[(level(y) & 3) * 2 + (y & 1)]

@@ -195,7 +195,7 @@ bn = [int(x) for x in BUILD.split('.')]
 out.append('UPD_B1 = %d' % bn[0])
 out.append('UPD_B2 = %d' % bn[1])
 out.append('UPD_B3 = %d' % bn[2])
-for lab, t in (('ws_bld', BUILD + ' (' + VERNAME + ')'), ('ws_updef', UPDATE_URL)):
+for lab, t in (('ws_bld', __import__('splashgrad').LABEL + ' (' + VERNAME + ')'), ('ws_updef', UPDATE_URL)):
     b = enc(t)
     out.append('%s: .byte %d%s' % (lab, len(b), ''.join(',$%02X' % x for x in b)))
 open('webstr.inc', 'w').write('\n'.join(out) + '\n')

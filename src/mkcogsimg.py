@@ -20,8 +20,9 @@
 #     its own (TRIM below; --no-trim leaves all of it as it is). Drivers,
 #     file systems and Marinetti's link layers are left as Marc has them
 #
-#   - GSOS95.INIT, BOOT95 and START.GS.OS are replaced by the ones built
-#     in this tree when the image has other bytes
+#   - GSOS95.INIT, BOOT95, START.GS.OS and the boot picture GSOS95.SPL are
+#     replaced by the ones built in this tree when the image has other
+#     bytes. The picture carries the fork's build line (cogsspl.py)
 #
 #   python3 mkcogsimg.py [--cogsdisk <cogsall.2mg>] [--cdev <file>] [--no-trim]
 #                        <image in> <image out> <CoGS.Web file> [GSOS95.S16]
@@ -210,10 +211,11 @@ def main():
         print('trim: %d inactive, %d moved out of Icons, about %d block reads less at a start' % (len(TRIM_INACTIVE), len(TRIM_MOVE), saved))
 
     # the system files built in this tree, when the image has other bytes:
-    # the boot picture (boot95x.s, early.s) and GSOS95.INIT (init95/).
+    # the boot picture (boot95x.s, early.s, cogsspl.py) and GSOS95.INIT (init95/).
     # File type, aux type and dates stay
     here = sys.path[0]
     for bpath, fn in (('SYSTEM/BOOT95', 'boot95x/BOOT95'), ('SYSTEM/START.GS.OS', 'sys/START.GS.OS.95'),
+                      ('SYSTEM/GSOS95.SPL', 'sys/GSOS95.SPL'),
                       ('SYSTEM/SYSTEM.SETUP/GSOS95.INIT', 'init95/GSOS95.INIT')):
         new = open(here + '/' + fn, 'rb').read()
         e = v.lookup(bpath)

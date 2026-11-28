@@ -18,7 +18,10 @@ out=[]
 def bl(name,data):
     out.append(name+':')
     for i in range(0,len(data),16): out.append('  .byte '+','.join('$%02X'%b for b in data[i:i+16]))
-by=spr('t_by'); bu=spr('t_build')
+by=spr('t_by')
+# CoGS fork: Marc's build line without the fork's counter (assets.py), the
+# room in START.GS.OS is fixed
+txt=open('build_n.inc').read(); bu=spr('t_build'); txt=open('../assets_spr.inc').read()
 out.append('BANDC = $%03X' % bandc)
 out.append('BAR0 = %d' % MS.BAR0)
 out.append('BAR1 = %d' % MS.BAR1)
