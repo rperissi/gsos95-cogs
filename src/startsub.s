@@ -607,11 +607,12 @@ S2I:    .res 2
 sg_icon:   .addr i_tfold, i_tfold, i_tfold, i_qcomp
 sg_text:   .addr ws_gtools, ws_ginet, ws_ggames
 sg_text_en: .addr ws_gtools_en, ws_ginet_en, ws_ggames_en
-sg_n:      .byte 5, 5, 2
-sg_first:  .byte 0, 5, 10
-si_icon:   .addr i_mcalc, i_mcd, i_mdos, i_mpaint, i_medit, i_qweb, i_qterm, i_marc, i_mnews, i_mwx, i_qmine, i_msol
-si_text:   .addr ws_calc, ws_cdp, ws_dos, ws_paint, ws_edit, ws_inet, ws_term, ws_arc, ws_news, ws_wx, ws_mine, ws_sol
-si_text_en: .addr ws_calc_en, ws_cdp_en, ws_dos_en, ws_paint_en, ws_edit_en, ws_inet_en, ws_term_en, ws_arc_en, ws_news_en, ws_wx_en, ws_mine_en, ws_sol_en
+; CoGS fork: CoGS Web is the sixth entry of Internet (*:CoGS.Web, run.inc)
+sg_n:      .byte 5, 6, 2
+sg_first:  .byte 0, 5, 11
+si_icon:   .addr i_mcalc, i_mcd, i_mdos, i_mpaint, i_medit, i_qweb, i_qterm, i_marc, i_mnews, i_mwx, i_mcweb, i_qmine, i_msol
+si_text:   .addr ws_calc, ws_cdp, ws_dos, ws_paint, ws_edit, ws_inet, ws_term, ws_arc, ws_news, ws_wx, ws_cweb, ws_mine, ws_sol
+si_text_en: .addr ws_calc_en, ws_cdp_en, ws_dos_en, ws_paint_en, ws_edit_en, ws_inet_en, ws_term_en, ws_arc_en, ws_news_en, ws_wx_en, ws_cweb_en, ws_mine_en, ws_sol_en
         .popseg
 
 ; Symbol A links in der Zeile (RY), Text danach (SX/SY)
@@ -904,7 +905,9 @@ s2_action:
         asl
         tax
         jmp (@t,x)
-@t:     .addr @calc, @cd, @dos, @paint, @edit, @web, @term, @arc, @news, @wx, @mine, @sol
+@t:     .addr @calc, @cd, @dos, @paint, @edit, @web, @term, @arc, @news, @wx, @cweb, @mine, @sol
+@cweb:  JSLF xf_cw_start
+        rts
 @calc:  JSLF xf_calc_open
         rts
 @cd:    JSLF xf_cd_open

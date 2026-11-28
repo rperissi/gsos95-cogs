@@ -1,13 +1,16 @@
 # Makes the CoGS edition of a GS/OS95 image:
 #   - *:System:GSOS95 is replaced by the app built here (GSOS95.S16)
 #   - CoGS.Web goes to the root of the volume (type S16)
-#   - a desktop shortcut and a Start > Programs entry point at it
-#     (*:System:GSOS95.LNK and GSOS95.PRG, lists 0 and 1 of plist.s)
+#   - a desktop shortcut points at it (*:System:GSOS95.LNK, list 0 of
+#     plist.s). Start > Programs > Internet > CoGS Web is in the app
 #   - its icon goes to *:Icons as a Finder icon file (cogsicon.py)
 #   - the desk accessory Mr.Apple is set inactive (the file stays). It
 #     installs a heartbeat task that turns color 1 of palettes 1 to 5 round
 #     every ten ticks in any program that starts the Desk Manager. CoGS Web
 #     gives those palettes to the pictures on a page, so they flashed
+#   - DeskMaker is set inactive too. It draws the Finder's desktop picture
+#     in any program that starts the Window Manager, so it came up when
+#     CoGS Web started and stayed until GS/OS95 was back
 #
 #   python3 mkcogsimg.py <image in> <image out> <CoGS.Web file> [GSOS95.S16]
 #
@@ -21,7 +24,7 @@ from cogsicon import icon_file
 LNKSZ = 72                      # plist.s: type, aux type, path (length word + characters)
 LNKMAX, PRGMAX = 6, 12
 APPNAME = 'CoGS.Web'
-INACTIVE = ['SYSTEM/DESK.ACCS/MR.APPLE']
+INACTIVE = ['SYSTEM/DESK.ACCS/MR.APPLE', 'SYSTEM/DESK.ACCS/DESKMAKER']
 
 def case_bits(name):
     # GS/OS keeps lower case in the two version bytes: bit 15 set, bit 14 the first character
@@ -84,7 +87,6 @@ def main():
     path = ':%s:%s' % (v.name, APPNAME)
     ent = entry(0x00B3, 0x0000, path)
     add_to_list(v, 'GSOS95.LNK', LNKMAX, ent, path)
-    add_to_list(v, 'GSOS95.PRG', PRGMAX, ent, path)
 
     # the icon: a Finder icon file that names the program
     ICN = 'CoGS.Web.Icons'
@@ -92,7 +94,7 @@ def main():
     v.add_file('ICONS', ICN.upper(), 0xCA, 0x0000, icon_file(APPNAME.upper(), 0xB3, 0))
     set_case(v, 'ICONS/' + ICN.upper(), ICN)
 
-    # Mr.Apple inactive: bit 15 of the aux type, as the Finder's Inactive box sets it
+    # desk accessories inactive: bit 15 of the aux type, as the Finder's Inactive box sets it
     for name in INACTIVE:
         e = v.lookup(name)
         if e:

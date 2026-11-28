@@ -61,6 +61,16 @@ desk_init:
         lda DSKDP
         pha
         TOOL $020F              ; MenuStartUp
+        ; CoGS fork: MenuStartUp draws an empty white menu bar over the top
+        ; of the desktop. It stayed until the next redraw, a second at the
+        ; start now that a CoGS card has the desk tools started there
+        stz KL
+        stz KT
+        lda #320
+        sta KR
+        lda #14
+        sta KB
+        jsr redraw_rect
         lda USERID
         pha
         lda DSKDP

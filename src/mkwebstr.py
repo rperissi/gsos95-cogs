@@ -20,6 +20,7 @@ S = [  # Name, Deutsch, Englisch
  ('saved',  'Gespeichert.', 'Saved.'),
  ('net',    'Netzwerk', 'Network'),
  ('inet',   'Internet', 'Internet'),
+ ('cweb',   'CoGS Web', 'CoGS Web'),
  # Browser
  ('ready',  'Fertig', 'Done'),
  ('start',  'Netzwerk wird gestartet...', 'Starting the network...'),

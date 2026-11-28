@@ -517,6 +517,7 @@ start:
         ; menu once the Window Manager is started (its sign that the desktop
         ; is up). GS/OS95 starts it with the first desk accessory; with a CoGS
         ; card in the machine it is started here, so the CDA is there from boot
+        JSLF xf_cw_undesk           ; the black desktop of xf_cw_desk goes
         JSLF xf_cg_there
         bcs @nocg
         jsr desk_init
@@ -3562,6 +3563,7 @@ go_up:
 
 ; ---------- Programm starten (GS/OS Quit mit Ruecksprung) ----------
 launch:
+        JSLF xf_cw_desk             ; CoGS fork: CoGS.Web comes and goes over black
         jsr tools_down
         GSOS $2029,quit_pb      ; Quit -> startet Programm, kehrt danach zurueck
         ; nur bei Fehler hier

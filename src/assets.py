@@ -1078,6 +1078,18 @@ kbbbbGbbk
 .kbbbbbk.
 ..kkkkk..
 """
+# CoGS fork: CoGS Web in Start > Programs > Internet (the small gear of cogsicon.py)
+ICONS['i_mcweb'] = """
+...kkk...
+.k.kkk.k.
+..kkkkk..
+kkkkbkkkk
+kkkbcbkkk
+kkkkbkkkk
+..kkkkk..
+.k.kkk.k.
+...kkk...
+"""
 ICONS['i_net'] = """
 ................
 .kkkkkk.........
