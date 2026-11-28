@@ -32,6 +32,12 @@ class CoGS:
         s.scanbusy = 0             # this many scans answer BUSY first
         s.mounts = {}              # unit -> URL
         s.ltime = (1, 1, 0)        # LOCALTIME: valid, auto, seconds since 1904 (local)
+        # the card's address record (CARDCFG_GET $68 / CARDCFG_SET $67), 22 bytes:
+        # mode (0 DHCP), ip, mask, gateway, dns1, dns2, boot menu
+        s.cfg = bytearray(22)
+        s.cfgsets = []             # every record a CARDCFG_SET brought
+        s.dhcp = (bytes([192, 168, 2, 77]), bytes([255, 255, 255, 0]), bytes([192, 168, 2, 1]))
+        s.nocfg = False            # True: firmware without the record (UNSUPPORTED)
     def ip4(s, host):
         ip = s.net.dns.get(host)
         if ip is None and host.replace('.', '').isdigit(): ip = host
@@ -74,10 +80,17 @@ class CoGS:
         if op in s.after and s.seen[op] == s.after[op][0]: s.after[op][1]()
         if op == 0x00: s.frame(0x80, bytes([1, 31, 4, 0xFF]))
         elif op == 0x08:
-            ip = bytes([192, 168, 2, 77]); sub = bytes([255, 255, 255, 0]); gw = bytes([192, 168, 2, 1])
+            ip, sub, gw = s.dhcp; d1 = gw; d2 = s.dns2
+            if s.cfg[0]:               # a fixed address: the record's own, as the card applies it
+                ip, sub, gw, d1, d2 = (bytes(s.cfg[1 + 4 * i:5 + 4 * i]) for i in range(5))
             ssid = s.ssid
             ll = bytes(6) if s.gsip is None else bytes([1, 0]) + s.gsip
-            s.frame(0x88, bytes([s.link]) + ip + sub + gw + gw + s.dns2 + s.mac + bytes([s.rssi if ssid else 0, len(ssid)]) + ssid + ll)
+            s.frame(0x88, bytes([s.link]) + ip + sub + gw + d1 + d2 + s.mac + bytes([s.rssi if ssid else 0, len(ssid)]) + ssid + ll)
+        elif op == 0x68 and not s.nocfg:   # CARDCFG_GET
+            s.frame(0xE8, bytes([0]) + bytes(s.cfg))
+        elif op == 0x67 and not s.nocfg:   # CARDCFG_SET
+            if len(p) != 22: s.frame(0xE7, bytes([9])); return
+            s.cfg = bytearray(p); s.cfgsets.append(bytes(p)); s.frame(0xE7, bytes([0]))
         elif op == 0x01:
             s.frame(0x81, bytes([s.link, 192, 168, 2, 77, s.rssi]) + struct.pack('<H', 212) + bytes([len(s.socks)]))
         elif op == 0x02:            # WIFI_SCAN

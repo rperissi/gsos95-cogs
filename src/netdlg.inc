@@ -38,7 +38,11 @@ DRT:     .res 2
 
 
 ; Adressfelder benutzt (automatisch oder Uthernet II)? C=1 ja
-nd_adr: lda DCSEL
+nd_adr: jsr nd_cogs             ; (CoGS fork: the card's own page has them too)
+        bcc @n
+        clc
+        rts
+@n:     lda DCSEL
         cmp #NC_W5100+1
         rts
 ; Name der Karte A (0..5) -> Text (diese Bank: STRBK)
@@ -130,7 +134,8 @@ ndlg_init:
         lda NSTATE              ; schon verbunden: Adresse zeigen
         beq @r
         jsr nd_msgcard
-@r:     rts
+@r:     stz DCUP                ; CoGS fork: a CoGS card has its own page
+        jmp nd_page
 
 ; Meldung "Karte bereit, IP ..." aus NCUR
 nd_msgcard:
@@ -188,6 +193,451 @@ nd_msgcard:
         lda #1
 @f:     sta DSM1D
         rts
+
+; ================================================================
+; CoGS fork: the page for a CoGS card
+; With CoGS picked, or Automatic and a CoGS card in the machine, the dialog
+; shows the card's own address settings (its CARDCFG record, the one CoGS
+; Config edits): the DHCP box, the four fields, and DNS 2 where the other
+; pages have the proxy. With DHCP the fields are gray and hold what the
+; card has now (NETINFO). OK and Test write the record to the card when it
+; is not the one read; the card applies it at once. The slot is the one the
+; card was found in and has no - and +.
+; ================================================================
+        .pushseg
+        .segment "BSS"
+DCG:     .res 2                 ; 1 = a CoGS card answered and this is its page
+DCUP:    .res 2                 ; 1 = the four fields hold the card's addresses
+DCDH:    .res 2                 ; the card's DHCP box
+DC2:     .res 16                ; DNS 2 (length + up to 15)
+DCREC:   .res 22                ; the card's record as read (cogs_cardcfg, commands.h)
+DCSSID:  .res 22                ; the network's name (length + up to 21); empty: wired
+DCCUR:   .res 20                ; what the card has now: IP, mask, gateway, DNS 1, DNS 2
+        .popseg
+DCNEW   = CGBUF                 ; the record to write, while nd_cgapply builds it
+
+; C=1: the CoGS page is up
+nd_cogs:
+        lda DCG
+        beq @no
+        lda DCSEL
+        beq @yes
+        cmp #NC_COGS
+        beq @yes
+@no:    clc
+        rts
+@yes:   sec
+        rts
+; the DHCP box of the page that is up -> A (and Z)
+nd_dh:  jsr nd_cogs
+        bcs @c
+        lda DDHCP
+        rts
+@c:     lda DCDH
+        rts
+nd_dhtog:
+        jsr nd_cogs
+        bcs @c
+        lda DDHCP
+        eor #1
+        sta DDHCP
+        rts
+@c:     lda DCDH
+        eor #1
+        sta DCDH
+        bne @on
+        stz DFOC                ; off: the fixed addresses the card has stored, if any
+        lda DCREC+1
+        ora DCREC+3
+        beq @r
+        lda #DCREC+1
+        jsr nd_f4
+        ldx #DCREC+17
+        jmp nd_fdns2
+@on:    lda #$FFFF              ; on: what the card has now, and no cursor
+        sta DFOC
+        lda #DCCUR
+        jsr nd_f4
+        ldx #DCCUR+16
+        jmp nd_fdns2
+@r:     rts
+; C=1: the CoGS page with DHCP, its fields are only shown
+nd_lock:
+        jsr nd_cogs
+        bcc @r
+        lda DCDH
+        bne @r                  ; (C is still 1)
+        clc
+@r:     rts
+
+; after the dialog opens and after another card is picked: whose page is it?
+nd_page:
+        stz DCG
+        lda DCSEL
+        beq @cg
+        cmp #NC_COGS
+        bne @std
+@cg:    jsr nd_cgload
+        bcs @std
+        lda #1
+        sta DCUP
+        WS ws_cgslot            ; "CoGS card in slot n (Wi-Fi)"
+        sta DSM1
+        lda #2
+        sta DSM1X
+        lda DCSSID
+        and #$00FF
+        tax
+        lda #4
+        cpx #0
+        beq @w
+        lda #3
+@w:     sta DSM1D
+        stz DSM2
+        lda #0
+        ldx DCDH
+        beq @f
+        lda #$FFFF              ; with DHCP no field has the cursor
+@f:     sta DFOC
+        rts
+@std:   lda DCUP                ; back from the card's page: the saved addresses again
+        beq @r
+        stz DCUP
+        lda #NCFG
+        jsr nd_f4
+@r:     rts
+
+; the four fields = the four addresses at A (main bank)
+nd_f4:  sta DY
+        stz DI
+@l:     lda DI
+        asl
+        asl
+        clc
+        adc DY
+        tax
+        jsr ip_text
+        lda DI
+        asl
+        asl
+        asl
+        asl
+        tax
+        ldy #0
+        sep #$20
+        .a8
+@c:     lda IPB,y
+        sta DFLD,x
+        inx
+        iny
+        cpy #16
+        bcc @c
+        rep #$20
+        .a16
+        inc DI
+        lda DI
+        cmp #4
+        bcc @l
+        rts
+; DNS 2 = the address at X; 0.0.0.0 is an empty field
+nd_fdns2:
+        lda a:0,x
+        ora a:2,x
+        bne @t
+        stz DC2
+        rts
+@t:     jsr ip_text
+        ldx #14
+@c:     lda IPB,x
+        sta DC2,x
+        dex
+        dex
+        bpl @c
+        rts
+
+; Read the card: its record and what it has now. C=0: DCG = 1 and the fields
+; are filled. C=1: no CoGS card, the network runs on another card, or the
+; card did not answer (firmware before 1.03 has no record)
+nd_cgload:
+        lda NSTATE
+        beq @find
+        lda NCARD
+        cmp #NC_COGS
+        beq @go
+@no:    sec
+        rts
+@find:  jsr cg_find
+        bcs @no
+@go:    stz CXPN
+        stz CXHOST
+        stz CXRAW
+        stz CXDST
+        lda #300
+        sta CXTMO
+        lda #$68                ; CARDCFG_GET -> result, record
+        sta CXOP
+        jsr cg_flush
+        jsr cg_tool
+        bcs @no
+        lda CXLEN
+        cmp #23
+        bcc @no
+        lda DSBUF_
+        and #$00FF
+        bne @no
+        ldx #20
+@r1:    lda DSBUF_+1,x
+        sta DCREC,x
+        dex
+        dex
+        bpl @r1
+        lda #$08                ; NETINFO
+        sta CXOP
+        jsr cg_flush
+        jsr cg_tool
+        bcs @no
+        lda DSBUF_+28           ; the network's name
+        and #$00FF
+        cmp #22
+        bcc @s0
+        lda #21
+@s0:    sta DCSSID
+        ldx #18
+@cu:    lda DSBUF_+1,x
+        sta DCCUR,x
+        dex
+        dex
+        bpl @cu
+        lda DCSSID
+        tax
+        beq @s9
+@s1:    lda DSBUF_+28,x
+        and #$00FF
+        cmp #$20
+        bcc @sq
+        cmp #$7F
+        bcc @sk
+@sq:    lda #'?'
+@sk:    sep #$20
+        .a8
+        sta DCSSID,x
+        rep #$20
+        .a16
+        dex
+        bne @s1
+@s9:    lda DCREC
+        and #$00FF
+        beq @dh
+        stz DCDH                ; a fixed address: the record's own
+        lda #DCREC+1
+        jsr nd_f4
+        ldx #DCREC+17
+        bra @d2
+@dh:    lda #1
+        sta DCDH
+        lda #DSBUF_+1           ; DHCP: what the card has now
+        jsr nd_f4
+        ldx #DSBUF_+17
+@d2:    jsr nd_fdns2
+        lda NCSLOT
+        sta DSLOT
+        lda #1
+        sta DCG
+        clc
+        rts
+
+; OK or Test on the CoGS page: the record goes to the card when it is not
+; the one read. C=1 and a message: a field is not an address (DFOC = which),
+; or the card did not take it
+nd_cgapply:
+        ldx #20
+@c0:    lda DCREC,x
+        sta DCNEW,x
+        dex
+        dex
+        bpl @c0
+        ldx #0
+        lda DCDH
+        bne @m
+        inx
+@m:     txa
+        sep #$20
+        .a8
+        sta DCNEW               ; 0 DHCP, 1 a fixed address
+        rep #$20
+        .a16
+        lda DCDH
+        bne @cmp                ; DHCP: the fixed addresses stored stay as they are
+        stz DI
+@l:     lda DI
+        asl
+        asl
+        asl
+        asl
+        clc
+        adc #DFLD
+        tax
+        lda DI
+        asl
+        asl
+        clc
+        adc #DCNEW+1
+        tay
+        jsr nd_parse
+        bcs @bad
+        inc DI
+        lda DI
+        cmp #4
+        bcc @l
+        stz DCNEW+17
+        stz DCNEW+19
+        lda DC2
+        and #$00FF
+        beq @cmp                ; no second server
+        ldx #DC2
+        ldy #DCNEW+17
+        jsr nd_parse
+        bcc @cmp
+@bad:   lda DI
+        sta DFOC
+        WS ws_badip
+        jmp @msg
+@cmp:   ldx #20
+@c1:    lda DCNEW,x
+        cmp DCREC,x
+        bne @send
+        dex
+        dex
+        bpl @c1
+        clc                     ; nothing was changed
+        rts
+@send:  jsr net_mem
+        bcs @fail
+        jsr net_ptr
+        ldy #WB_REQ
+        ldx #0
+        sep #$20
+        .a8
+@c2:    lda DCNEW,x
+        sta [PSRC],y
+        iny
+        inx
+        cpx #22
+        bcc @c2
+        rep #$20
+        .a16
+        stz CXPN
+        stz CXHOST
+        stz CXDST
+        lda #22
+        sta CXRAW
+        lda #WB_REQ
+        sta CXSRC
+        lda #300
+        sta CXTMO
+        lda #$67                ; CARDCFG_SET -> result
+        sta CXOP
+        jsr cg_flush
+        jsr cg_tool
+        php
+        stz CXRAW
+        plp
+        bcs @fail
+        lda DSBUF_
+        and #$00FF
+        bne @fail
+        jsr net_ptr             ; the card has it: it is the record now
+        ldy #WB_REQ
+        ldx #0
+        sep #$20
+        .a8
+@c3:    lda [PSRC],y
+        sta DCREC,x
+        iny
+        inx
+        cpx #22
+        bcc @c3
+        rep #$20
+        .a16
+        clc
+        rts
+@fail:  WS ws_cgfail
+@msg:   sta DSM1
+        stz DSM1X
+        stz DSM1D
+        stz DSM2
+        sec
+        rts
+
+; the fifth field: the proxy, or DNS 2 on the CoGS page
+nd_f5:  jsr nd_cogs
+        bcs @cg
+        lda #BLACK
+        CALL setcolor
+        lda #DPRX
+        jmp ui_strm
+@cg:    lda #BLACK
+        ldx DCDH
+        beq @c
+        lda #DKGRAY
+@c:     CALL setcolor
+        lda #DC2
+        jmp ui_strm
+; the second message line on the CoGS page: the network's name
+nd_cgline:
+        jsr nd_cogs
+        bcc @r
+        lda DCSSID
+        and #$00FF
+        beq @r
+        WS ws_cgnet
+        ldx #WX+10
+        ldy #WY+140
+        jsr nd_text
+        lda #DCSSID
+        jsr ui_strm
+@r:     rts
+; a key in DNS 2: digits and dots, Delete
+nd_k2:  lda KEYC
+        cmp #$7F
+        beq @del
+        cmp #$08
+        beq @del
+        cmp #'.'
+        beq @add
+        cmp #'0'
+        bcc @r
+        cmp #'9'+1
+        bcs @r
+@add:   lda DC2
+        and #$00FF
+        cmp #15
+        bcs @r
+        inc a
+        sep #$20
+        .a8
+        sta DC2
+        rep #$20
+        .a16
+        tax
+        lda KEYC
+        sep #$20
+        .a8
+        sta DC2,x
+        rep #$20
+        .a16
+        bra @rd
+@del:   lda DC2
+        and #$00FF
+        beq @r
+        dec a
+        sep #$20
+        .a8
+        sta DC2
+        rep #$20
+        .a16
+@rd:    CALL redraw_win
+@r:     rts
 
 ; ---------- Zeichnen ----------
 ; vertieftes weisses Feld RX,RY,RW,RH
@@ -290,7 +740,8 @@ ndlg_draw:
         bne *+5
         jmp @row2
         cmp #NC_MARI
-        beq @row2
+        bne *+5
+        jmp @row2
         WS ws_slot2
         ldx DCSEL
         cpx #NC_MODEM
@@ -322,6 +773,8 @@ ndlg_draw:
 @sd:    clc
         adc #'0'
         CALL putch
+        jsr nd_cogs             ; the slot a CoGS card was found in is not picked
+        bcs @row2
         lda #WX+200
         jsr nd_pm
         lda #'-'
@@ -334,7 +787,11 @@ ndlg_draw:
         cmp #NC_MODEM
         bne @r2a
         jmp nd_drmdm
-@r2a:   cmp #NC_COGS
+@r2a:   jsr nd_cogs             ; the CoGS page has the box and the fields
+        bcc @r2b
+        jmp @dh
+@r2b:   lda DCSEL
+        cmp #NC_COGS
         bcc @dh
         WS ws_adrcard
         ldx DCSEL
@@ -354,7 +811,7 @@ ndlg_draw:
         sta RW
         sta RH
         jsr nd_sunk
-        lda DDHCP
+        jsr nd_dh
         beq @nx
         jsr nd_check
 @nx:    WS ws_dhcp
@@ -394,8 +851,10 @@ ndlg_draw:
         clc
         adc #3
         sta SY
+        jsr nd_dh               ; mit DHCP nur Ersatzwerte: grau
+        tax
         lda #BLACK
-        ldx DDHCP               ; mit DHCP nur Ersatzwerte: grau
+        cpx #0
         beq @c
         lda #DKGRAY
 @c:     CALL setcolor
@@ -472,8 +931,12 @@ nd_msgs:
         lda #ND_PF
         jsr nd_rowy
         sta DY
-        WS ws_proxy
-        ldx #WX+10
+        jsr nd_cogs
+        bcc @lp
+        WS ws_dns2
+        bra @l2
+@lp:    WS ws_proxy
+@l2:    ldx #WX+10
         ldy DY
         iny
         iny
@@ -494,10 +957,7 @@ nd_msgs:
         clc
         adc #3
         sta SY
-        lda #BLACK
-        CALL setcolor
-        lda #DPRX
-        jsr ui_strm
+        jsr nd_f5
         lda DFOC
         cmp #ND_PF
         bne @nf
@@ -542,8 +1002,10 @@ nd_msgs:
         lda nd_dtab_en,x
 @dd:    jsr ui_str
 @m2:    lda DSM2
-        beq @btn
-        ldx #WX+10
+        bne @m2t
+        jsr nd_cgline
+        bra @btn
+@m2t:   ldx #WX+10
         ldy #WY+140
         jsr nd_text
         lda DSM2X
@@ -668,7 +1130,7 @@ ndlg_click:
         sta DCSEL
         stz DSM1
         stz DSM2
-        jmp @rd
+        jmp @pg
 @n2b:   HIT WX+142,WY+24,15,13      ; Karte +
         bcc @n2c
         lda DCSEL
@@ -679,12 +1141,15 @@ ndlg_click:
 @c2:    sta DCSEL
         stz DSM1
         stz DSM2
-        jmp @rd
+        jmp @pg
 @n2c:   lda DCSEL               ; Slot/Port nur bei Karten im Steckplatz und beim Modem
         cmp #NC_FUJI
-        beq @n4
+        beq @n4j
         cmp #NC_MARI
-        beq @n4
+        beq @n4j
+        jsr nd_cogs
+        bcc *+5
+@n4j:   jmp @n4
         HIT WX+200,WY+24,15,13
         bcc @n3
         lda DCSEL
@@ -732,7 +1197,9 @@ ndlg_click:
         inc DMBAUD
         jmp @rd
 @r0:    rts
-@n4d:   lda #ND_PF              ; Proxy-Feld (alle Karten)
+@n4d:   jsr nd_lock             ; (CoGS page with DHCP: no field takes the cursor)
+        bcs @n4e
+        lda #ND_PF              ; Proxy-Feld (alle Karten)
         jsr nd_rowy
         sta RY
         lda #ND_FX
@@ -750,11 +1217,11 @@ ndlg_click:
         bcs @r0
         HIT WX+8,WY+40,220,14
         bcc @n5
-        lda DDHCP
-        eor #1
-        sta DDHCP
+        jsr nd_dhtog
         bra @rd
-@n5:    stz DI
+@n5:    jsr nd_lock
+        bcs @r0
+        stz DI
 @f:     lda DI
         jsr nd_rowy
         sta RY
@@ -774,6 +1241,7 @@ ndlg_click:
         cmp #4
         bcc @f
         rts
+@pg:    jsr nd_page
 @rd:    CALL redraw_win
         rts
 
@@ -784,8 +1252,12 @@ ndlg_key:
         bne @k1
         jmp nd_cancel
 @k1:    cmp #$0D
-        bne @k2
+        bne @k1a
         jmp nd_ok
+@k1a:   jsr nd_lock
+        bcc @k1b
+        rts
+@k1b:   lda KEYC
 @k2:    cmp #$0A                ; runter: naechstes Feld
         bne @k3
         jsr nd_adr
@@ -867,6 +1339,9 @@ ndlg_key:
 
 ; Taste im Proxy-Feld: druckbare Zeichen ohne Leerzeichen, Entf
 nd_pkey:
+        jsr nd_cogs
+        bcc *+5
+        jmp nd_k2
         lda KEYC
         cmp #$7F
         beq @del
@@ -903,7 +1378,12 @@ nd_pkey:
 ; Felder pruefen und nach NCFG, Slot/DHCP uebernehmen. C=1 bei Fehler
 nd_apply:
         jsr dc_clear
-        jsr nd_adr              ; Adressen nur pruefen, wenn sie benutzt werden
+        jsr nd_cogs             ; CoGS fork: the card keeps its own addresses
+        bcc @std
+        jsr nd_cgapply
+        bcc @ok
+        rts
+@std:   jsr nd_adr              ; Adressen nur pruefen, wenn sie benutzt werden
         bcs @ok
         stz DI
 @l:     lda DI
@@ -1047,6 +1527,13 @@ nd_ok:  jsr nd_apply
         rts
 
 nd_test:
+        jsr nd_test1
+        jsr nd_cogs             ; CoGS fork: the fields follow what the card has now
+        bcc @r
+        jsr nd_cgload
+        CALL redraw_win
+@r:     rts
+nd_test1:
         jsr nd_apply
         bcc @go
         CALL redraw_win
