@@ -38,6 +38,16 @@ class CoGS:
         s.cfgsets = []             # every record a CARDCFG_SET brought
         s.dhcp = (bytes([192, 168, 2, 77]), bytes([255, 255, 255, 0]), bytes([192, 168, 2, 1]))
         s.nocfg = False            # True: firmware without the record (UNSUPPORTED)
+        # the byte stream (STREAM_OPEN $70 / READ $71 / CLOSE $72) and the web engine behind
+        # "card:/e/..." (cwwin.inc). s.web is called with what follows "card:" and returns the
+        # engine's answer; None is a card without the engine (the open is refused)
+        s.web = None
+        s.stream = None            # bytes still to read
+        s.streams = []             # every address a STREAM_OPEN brought
+        s.reads = 0
+        s.stall = 0                # this many reads of each stream come back empty first
+        s.stalled = 0
+        s.cut = None               # a stream ends after this many bytes (the engine stopped)
     def ip4(s, host):
         ip = s.net.dns.get(host)
         if ip is None and host.replace('.', '').isdigit(): ip = host
@@ -175,5 +185,26 @@ class CoGS:
         elif op == 0x12:
             s.socks.pop(p[0], None)
             s.frame(0x92, bytes([p[0], 0]))
+        elif op == 0x70 and s.web is not None:   # STREAM_OPEN: url_len, url, offset (4), wire bits
+            url = p[1:1 + p[0]].decode('latin-1'); s.streams.append(url)
+            if len(p) != p[0] + 6 or p[-1] != 4: s.frame(0x93, bytes([0xFF, 9, 0])); return
+            if s.stream is not None: s.frame(0xF0, bytes([0, 15])); return     # BUSY
+            if not url.startswith('card:'): s.frame(0xF0, bytes([0, 9])); return
+            body = s.web(url[5:])
+            if body is None: s.frame(0xF0, bytes([0, 4])); return
+            if s.cut is not None: body = body[:s.cut]
+            s.stream = bytearray(body); s.stalled = s.stall
+            s.frame(0xF0, bytes([3, 0]))
+        elif op == 0x71 and s.web is not None:   # STREAM_READ: handle, most (2)
+            s.reads += 1
+            if s.stream is None or p[0] != 3: s.frame(0xF1, bytes([p[0], 8, 0, 0, 0, 0])); return
+            most = min(p[1] | p[2] << 8, 4096)
+            if s.stalled: s.stalled -= 1; most = 0
+            d = bytes(s.stream[:most]); del s.stream[:most]
+            fl = 1 if (s.stream or s.stalled) else (1 if d else 2)
+            s.frame(0xF1, bytes([3, 0, fl, 0, len(d) & 0xFF, len(d) >> 8]) + d)
+        elif op == 0x72 and s.web is not None:   # STREAM_CLOSE
+            s.stream = None
+            s.frame(0xF2, bytes([p[0], 0]))
         else:
             s.frame(0x93, bytes([0xFF, 11, 0]))

@@ -188,6 +188,8 @@ tp_win_front: jsr win_front
         rtl
 tp_win_load: jsr win_load
         rtl
+tp_toggle_max: jsr toggle_max  ; (CoGS fork, cwwin.inc)
+        rtl
 tp_redraw_cont: jsr redraw_cont
         rtl
 tp_prog_begin: JSLF xf_prog_begin

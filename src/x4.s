@@ -76,6 +76,7 @@ xf_x4_key:
         .include "deskpat.s"
         .include "run.inc"
         .include "cogspanel.inc"
+        .include "cwwin.inc"
 
 FARMODE .set 0
         .segment "CODE"
