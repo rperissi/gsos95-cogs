@@ -139,6 +139,50 @@ class Vol:
         e[1:16] = newname.upper().encode().ljust(15, b'\0')
         s.d[b * 512 + off: b * 512 + off + 39] = e
 
+    def free_slot(s, dkey):
+        """(block, offset) of the first free entry of the folder with key block dkey"""
+        b = dkey; first = True
+        while b:
+            bd = s.blk(b)
+            for i in range(13):
+                if first and i == 0: continue
+                if not (bd[4 + i * 39] >> 4): return b, 4 + i * 39
+            first = False
+            b = struct.unpack_from('<H', bd, 2)[0]
+        raise Exception('Verzeichnis voll')
+
+    def count(s, dkey, n):
+        fc = struct.unpack_from('<H', s.d, dkey * 512 + 4 + 0x21)[0]
+        struct.pack_into('<H', s.d, dkey * 512 + 4 + 0x21, fc + n)
+
+    def mkdir(s, dirpath, name, template=None):
+        """A new, empty folder of one block, as GS/OS makes it"""
+        dkey = s.lookup(dirpath)[2]['key'] if dirpath else 2
+        pb, poff = s.free_slot(dkey)
+        k = s.alloc()
+        dt = template[0x18:0x1C] if template else bytes(4)
+        nm = name.upper().encode().ljust(15, b'\0')
+        hdr = bytes([0xE0 | len(name)]) + nm + bytes([0x76]) + bytes(7) + dt + bytes([5, 0, 0xC3, 0x27, 0x0D]) \
+            + struct.pack('<HH', 0, pb) + bytes([(poff - 4) // 39 + 1, 0x27])
+        s.setblk(k, bytes(4) + hdr)
+        e = bytes([0xD0 | len(name)]) + nm + bytes([0x0F]) + struct.pack('<HH', k, 1) + struct.pack('<I', 512)[:3] \
+            + dt + bytes([0, 0, 0xE3]) + struct.pack('<H', 0) + dt + struct.pack('<H', dkey)
+        s.d[pb * 512 + poff: pb * 512 + poff + 39] = e
+        s.count(dkey, 1)
+
+    def move(s, path, dirpath):
+        """A file's entry goes to another folder; its blocks stay where they are"""
+        b, off, i = s.lookup(path)
+        assert i['st'] != 0xD, 'not for folders'
+        e = bytes(s.d[b * 512 + off: b * 512 + off + 39])
+        old = struct.unpack_from('<H', e, 0x25)[0]
+        dkey = s.lookup(dirpath)[2]['key'] if dirpath else 2
+        nb, noff = s.free_slot(dkey)
+        s.d[nb * 512 + noff: nb * 512 + noff + 39] = e[:0x25] + struct.pack('<H', dkey)
+        s.d[b * 512 + off] = 0
+        s.count(old, -1)
+        s.count(dkey, 1)
+
     def add_file(s, dirpath, name, ftype, aux, data, template=None):
         dkey = s.lookup(dirpath)[2]['key'] if dirpath else 2
         st, key, used = s.write_fork(data)

@@ -15,9 +15,10 @@
 #   - the CoGS control panel goes to *:System:CDevs, next to Apple's, when
 #     a CoGS disk is given (--cogsdisk). Settings > More opens Apple's
 #     Control Panel, which lists it
-#   - what the system loads at every start and a machine that starts from
-#     a CoGS card has no use for is set inactive, or taken out where there
-#     is no inactive (TRIM below; --no-trim leaves all of it as it is)
+#   - a short list of what the system loads at every start and nobody
+#     has a use for is set inactive, and one icon file goes to a folder of
+#     its own (TRIM below; --no-trim leaves all of it as it is). Drivers,
+#     file systems and Marinetti's link layers are left as Marc has them
 #
 #   - GSOS95.INIT, BOOT95 and START.GS.OS are replaced by the ones built
 #     in this tree when the image has other bytes
@@ -40,30 +41,20 @@ LNKMAX, PRGMAX = 6, 12
 APPNAME = 'CoGS.Web'
 INACTIVE = ['SYSTEM/DESK.ACCS/MR.APPLE', 'SYSTEM/DESK.ACCS/DESKMAKER']
 
-# Read at every start of the 2.1.47 image and of no use when the machine
-# starts from a CoGS card. The numbers are the blocks each one cost in a
-# start on a ROM 01 IIgs from the card (3,163 block reads in all, about 55
-# seconds of reading). Inactive is the Finder's Inactive box (bit 15 of the
-# aux type): the file stays and one tick brings it back.
+# Read at every start of the 2.1.47 image. The numbers are the blocks each
+# one cost in a start on a ROM 01 IIgs from a CoGS card (3,163 block reads
+# in all, about 55 seconds of reading). Inactive is the Finder's Inactive
+# box (bit 15 of the aux type): the file stays and one tick in the Finder
+# brings it back.
+#
+# Rob, 11-28: this image should suit anyone with GS/OS95, so nothing that
+# stands for hardware or disks a user may own is switched off. The SCSI
+# drivers (87 blocks), HS.FST (22), the DOS 3.3, DOS 3.2 and RDOS file
+# systems (112) and Marinetti's PPP, SLIP, Direct Connect and MacIP link
+# layers (152) stay as Marc ships them.
 TRIM_INACTIVE = [
-    # drives no CoGS machine starts from; an Apple SCSI card needs them
-    ('SYSTEM/DRIVERS/SCSI.MANAGER', 21),
-    ('SYSTEM/DRIVERS/SCSIHD.DRIVER', 35),
-    ('SYSTEM/DRIVERS/SCSICD.DRIVER', 31),
-    # file systems for CD-ROM and for 5.25 inch DOS and Pascal disks
-    ('SYSTEM/FSTS/HS.FST', 22),
-    ('SYSTEM/FSTS/DOS3.3.FST', 49),
-    ('SYSTEM/FSTS/DOS3.2.FST', 46),
-    ('SYSTEM/FSTS/RDOS3.3.FST', 17),
-    # AppleShare aliases
+    # AppleShare aliases; there is no AppleShare FST on the image
     ('SYSTEM/SYSTEM.SETUP/EASYMOUNT', 20),
-    # Marinetti's serial and AppleTalk link layers. Uthernet, Uthernet II
-    # and CoGS stay
-    ('SYSTEM/TCPIP/PPP', 40),
-    ('SYSTEM/TCPIP/PPP.SCRIPTED', 41),
-    ('SYSTEM/TCPIP/SLIP', 28),
-    ('SYSTEM/TCPIP/DIRECT.CONNECT', 23),
-    ('SYSTEM/TCPIP/MACIP', 20),
     # desk accessories: a sound chip viewer, the ZipGS panel, a game
     # patcher, the ShadowWrite editor. Control Panel stays
     ('SYSTEM/DESK.ACCS/DOCVU.CDA', 39),
@@ -73,9 +64,10 @@ TRIM_INACTIVE = [
 ]
 # Icon files have no inactive. GS/OS95 reads every one in *:Icons at its
 # start and keeps it in memory; this one is 69 KB of icons for shareware
-# games that are not on the image
-TRIM_DELETE = [
-    ('ICONS/SWAREGAME.ICONS', 138),
+# games that are not on the image. It goes to a folder next to Icons, and
+# dragging it back brings it back
+TRIM_MOVE = [
+    ('ICONS/SWAREGAME.ICONS', 'Icons.Extra', 138),
 ]
 CDEV = 'SYSTEM/CDEVS/COGS'
 CDEVNAME = 'CoGS'
@@ -203,11 +195,19 @@ def main():
             b, off, _ = e
             v.d[b * 512 + off + 0x20] |= 0x80
             saved += blocks
-        for name, blocks in TRIM_DELETE:
-            if not v.lookup(name): print('not in the image: %s' % name); continue
-            v.delete(name)
+        for name, folder, blocks in TRIM_MOVE:
+            e = v.lookup(name)
+            if not e: print('not in the image: %s' % name); continue
+            if not v.lookup(folder.upper()):
+                tb, toff, _ = v.lookup(name.split('/')[0])
+                v.mkdir('', folder, template=bytes(v.d[tb * 512 + toff:tb * 512 + toff + 39]))
+                set_case(v, folder.upper(), folder)
+            before = v.read(e[2])
+            v.move(name, folder.upper())
+            moved = folder.upper() + '/' + name.split('/')[-1]
+            assert not v.lookup(name) and v.read(v.lookup(moved)[2]) == before
             saved += blocks
-        print('trim: %d inactive, %d taken out, about %d block reads less at a start' % (len(TRIM_INACTIVE), len(TRIM_DELETE), saved))
+        print('trim: %d inactive, %d moved out of Icons, about %d block reads less at a start' % (len(TRIM_INACTIVE), len(TRIM_MOVE), saved))
 
     # the system files built in this tree, when the image has other bytes:
     # the boot picture (boot95x.s, early.s) and GSOS95.INIT (init95/).
