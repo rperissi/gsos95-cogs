@@ -280,6 +280,7 @@ START_DE = """<title>GS/OS95 Internet</title>
 </ul>
 <hr>
 <p>Mit der CoGS-Karte &ouml;ffnet der Browser auch verschl&uuml;sselte Seiten (https://), mit der Uthernet II &uuml;ber einen Proxy im Heimnetz (about:proxy=rechner:port).</p>
+<p>Mit der CoGS-Karte zeichnet die Karte die Webseiten samt Bildern (CoGS Web). Ein Klick auf CoGS Web in der Statuszeile zeigt nur Text. <a href="about:engine">Startseite von CoGS Web</a></p>
 """
 START_EN = """<title>GS/OS95 Internet</title>
 <h1>Welcome to the Internet</h1>
@@ -313,6 +314,7 @@ START_EN = """<title>GS/OS95 Internet</title>
 </ul>
 <hr>
 <p>With the CoGS card the browser also opens encrypted pages (https://); with the Uthernet II through a proxy on your network (about:proxy=host:port).</p>
+<p>With a CoGS card the card draws web pages, pictures included (CoGS Web). Click CoGS Web in the status line for text only. <a href="about:engine">CoGS Web home page</a></p>
 """
 for lab, txt in (('w_start', START_DE), ('w_start_en', START_EN)):
     b = txt.encode('latin-1')

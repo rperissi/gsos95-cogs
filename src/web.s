@@ -2140,6 +2140,8 @@ web_again:                      ; (auch vom Telefonbuch: WB_TURL laden)
         lda USCH
         cmp #2
         bne @n2
+        JSLF xf_cw_home         ; (CoGS fork: about:engine is the card's home page)
+        bcc @n2
         jmp about_page
 @n2:    WS ws_start
         ldx #0
@@ -2166,7 +2168,11 @@ web_again:                      ; (auch vom Telefonbuch: WB_TURL laden)
         JSLF xf_cw_load         ; CoGS fork: a CoGS card lays out and draws http and https pages
         bcs @cwn
         rts
-@cwn:
+@cwn:   lda USCH                ; (about:engine and the card did not take it)
+        cmp #2
+        bne @cwm
+        jmp about_page
+@cwm:
         lda USCH                ; https: Karte mit TLS (CoGS, FujiNet)
         cmp #1                  ; oder ueber einen Proxy (about:proxy=...)
         bne @ns

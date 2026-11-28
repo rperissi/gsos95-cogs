@@ -33,6 +33,7 @@ PAGES = {
 <h1>The second page</h1><p>Short, with a table.</p>
 <table border="1"><tr><th>Model</th><th>Year</th></tr><tr><td>Apple IIGS</td><td>1986</td></tr><tr><td>Apple IIc Plus</td><td>1988</td></tr></table>
 </body></html>''',
+    '/dash.html': '''<html><head><meta charset="utf-8"><title>Caf\u00e9 \u2014 open</title></head><body><p>A title with a long dash and an accent.</p></body></html>''',
     '/form.html': '''<html><head><title>A form</title></head><body>
 <form action="/search" method="get"><input type="text" name="q" size="20"> <input type="submit" value="Search"></form>
 <p>Type a word and send it.</p>
@@ -361,11 +362,23 @@ check(len(card.streams) == n1 and fw('v_on') == 0, 'a very long address: Marc\'s
 typ('about:start'); key(0x0D)
 check(fw('v_on') == 0 and w('NLINES') > 0 and len(card.streams) == n1, 'about:start is Marc\'s page')
 pic('cw_q_about')
+# 16b. about:engine is the engine's home page (about:home is Marc's)
+typ('about:engine'); key(0x0D)
+check(asked() == (RQ % 'go') + '&u=about:home' and fw('v_on') == 1, 'about:engine: the card is asked for its home page (%s)' % asked())
+check(bstr(0xF800) == b'about:engine' and bstr(0xFD80) == b'about:engine', 'the address line: %r, the title: %r' % (bstr(0xF800), bstr(0xFC00)))
+same('the home page')
+pic('cw_r_home')
+# 16c. a title with letters the title bar's font has not
+typ('127.0.0.1:%d/dash.html' % SITE); key(0x0D)
+t = bstr(0xFC00)
+check(fw('v_on') == 1 and len(t) >= 8 and all(32 <= c < 127 for c in t) and t.endswith(b'open'), 'a title past ASCII is plain in the title bar: %r' % t)
 # 17. a card with no engine in it (older firmware): the open is refused and Marc's browser loads the page
 card.web = None
 typ('127.0.0.1:%d/' % SITE); key(0x0D)
 check(fw('v_on') == 0 and bstr(0xFC00) == b'As text' and w('NLINES') > 0, 'no engine in the card: the page as text (%r)' % bstr(0xFC00))
 check(fw('v_st') == 0, 'and nothing of ours in the status line')
+typ('about:engine'); key(0x0D)
+check(fw('v_on') == 0 and bstr(0xFC00) == b'GS/OS95 Internet' and w('NLINES') > 20, 'and about:engine is Marc\'s start page (%r, %d lines)' % (bstr(0xFC00), w('NLINES')))
 card.web = web
 # 18. the window closed and opened again
 key(0x1B)

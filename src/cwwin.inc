@@ -65,12 +65,17 @@ xf_cw_load:
         jmp @no
         lda USCH                ; http and https
         cmp #2
-        bcc *+5
+        bcc @sch
+        beq *+5
         jmp @no
-        lda WPOST               ; (a form of one of Marc's pages)
+        jsr cw_ishome           ; and about:engine, the engine's own page
+        bcc @sch
+        jmp @no
+@sch:   lda WPOST               ; (a form of one of Marc's pages)
         ora WSAVE               ; (Ctrl-S: the page's own bytes, to a file)
         ora UPDCHK              ; (about:update reads a file of Marc's)
-        bne @no
+        beq *+5
+        jmp @no
         OWN
         lda v_once              ; (a file the engine offered: Marc's download)
         stz v_once
@@ -85,7 +90,15 @@ xf_cw_load:
         OWN
         lda #cw_s_go
         jsr ce_rq
-        lda #cw_s_u
+        ldy #WB_TURL+1          ; ("a" of about:engine, "h" of http)
+        lda [PSRC],y
+        and #$00FF
+        cmp #'a'
+        bne @web
+        lda #cw_s_uhome
+        jsr ce_rqs
+        bra @asked
+@web:   lda #cw_s_u
         jsr ce_rqs
         ldy #WB_TURL
         lda [PSRC],y
@@ -93,7 +106,7 @@ xf_cw_load:
         sta v_t
         iny
         jsr ce_rqe
-        lda v_ovf               ; (an address too long to ask the card with)
+@asked: lda v_ovf               ; (an address too long to ask the card with)
         bne @no1
         stz v_off
         lda #1
@@ -424,6 +437,44 @@ cw_bcp: lda NWB
         rts
 
 ; before the card is talked to: its slot, and PSRC at the browser's bank
+; about:engine is the engine's home page (it calls it about:home, which
+; is a name of Marc's). With a CoGS card that pages may be
+; asked of and CoGS Web switched on: C=0, and the load goes on as for a
+; web address (the network is started, xf_cw_load asks the card). C=1:
+; it is one of Marc's about: pages
+xf_cw_home:
+        jsr cw_ishome
+        bcs @r
+        OWN
+        lda v_mode
+        ENDB
+        cmp #1
+        bne @no
+        JSLF xf_pn_card
+        bcc @r
+@no:    sec
+@r:     rtl
+; C=0: the address asked for (WB_TURL) is about:engine
+cw_ishome:
+        jsr cw_setup
+        OWN
+        ldy #WB_TURL
+        ldx #0
+@l:     lda [PSRC],y
+        eor cw_s_home,x
+        and #$00FF
+        bne @no
+        iny
+        inx
+        cpx #13
+        bcc @l
+        ENDB
+        clc
+        rts
+@no:    ENDB
+        sec
+        rts
+
 cw_setup:
         lda NWB
         sta PSRC+2
@@ -1830,7 +1881,33 @@ op_loc: jsr ce_t1
         ldy #62
         jsr ce_txt
         bcs @r
-        lda #1
+        lda v_ttl               ; a title's letters past ASCII (a long dash,
+        and #$00FF              ; an accent) are not in the title bar's font
+        tax
+        beq @t9
+        sep #$20
+@t1:    lda v_ttl,x
+        bpl @t2
+        lda #'-'
+        sta v_ttl,x
+@t2:    dex
+        bne @t1
+        rep #$20
+@t9:    ldx #10                 ; the engine's about:home is about:engine here
+@h:     lda v_url,x
+        eor cw_s_ehome,x
+        and #$00FF
+        bne @nh
+        dex
+        bpl @h
+        ldx #12
+        sep #$20
+@hc:    lda cw_s_home,x
+        sta v_url,x
+        dex
+        bpl @hc
+        rep #$20
+@nh:    lda #1
         sta v_locn
         clc
 @r:     rts
@@ -2582,6 +2659,9 @@ cw_s_x: .byte .strlen("&x="), "&x="
 cw_s_y: .byte .strlen("&y="), "&y="
 cw_s_v: .byte .strlen("&v="), "&v="
 cw_s_web: .byte .strlen("CoGS Web"), "CoGS Web"
+cw_s_home: .byte .strlen("about:engine"), "about:engine"   ; (about:home is Marc's)
+cw_s_ehome: .byte .strlen("about:home"), "about:home"
+cw_s_uhome: .byte .strlen("&u=about:home"), "&u=about:home"
 cw_s_text: .byte .strlen("Text only"), "Text only"
 cw_s_load: .byte .strlen("CoGS Web: asking the card"), "CoGS Web: asking the card"
 cw_s_stop: .byte .strlen("Stopped."), "Stopped."
