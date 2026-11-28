@@ -34,6 +34,7 @@ class Ref:
         s.ph = 0
         s.url = s.title = b''; s.msg = None; s.ask = None
         s.first = 0; s.place = 0xFFFF; s.span = 0
+        s.infolen = 0; s.width = None; s.kept = None    # (c=10: CWR_INFO is 20 bytes, the page's width and a row)
     def conv(s, y):
         ph = (y + s.ph) & 1
         s.rawrows[y] = bytes(s.raw[:306])
@@ -82,6 +83,9 @@ class Ref:
                 s.first = inf[2] | inf[3] << 8
                 s.place = inf[12] | inf[13] << 8 if n >= 14 else 0xFFFF
                 s.span = inf[14] | inf[15] << 8 if n >= 16 else 0
+                s.infolen = n
+                s.width = inf[16] | inf[17] << 8 if n >= 20 else None
+                s.kept = inf[18] | inf[19] << 8 if n >= 20 else None
             elif op == 5:
                 n = d[i]; r['msg'] = s.msg = bytes(d[i + 1:i + 1 + n]); i += 1 + n
             elif op == 6:

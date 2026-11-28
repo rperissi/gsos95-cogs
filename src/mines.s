@@ -388,6 +388,7 @@ m_lcd:  cmp #1000
 ; ---------- Uhr: einmal je Hauptschleife ----------
 xf_mine_tick:
         jsr mine_tick
+        JSLF xf_cw_idle         ; (CoGS fork: the card's page follows the window's width, cwwin.inc)
         rtl
 mine_tick:
         lda MST

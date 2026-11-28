@@ -1,18 +1,29 @@
 # CoGS fork: CoGS Web pages in the Internet window (cwwin.inc), against the
 # simulated card in slot 3 with the real engine's answers behind it.
 #   python3 tcwin.py [folder for pictures]     the answers kept in tcwin.fix
-#   python3 tcwin.py --live [folder]           asks the engine (cogs-web/engine/webd)
-#                                              for a small site of its own and
-#                                              keeps the answers again
+#   python3 tcwin.py --live [folder]           asks the engine (cogs-web/engine/webd,
+#                                              or the one CWWEBD names) for a small
+#                                              site of its own and keeps the answers
+#                                              again
+#   python3 tcwin.py --wide [--live] [folder]  the engine is one that takes a width
+#                                              (c=10 and w=, cogs-web/gs/rows.h): the
+#                                              window keeps its size and the page
+#                                              follows it. Its answers are kept in
+#                                              tcwinw.fix. With --live, CWWEBD names
+#                                              that engine's webd.
+# Without --wide the engine is one that does not (firmware up to 1.50): every
+# result is what it was before the window asked for a width.
 import sys, os, json, zlib, base64, subprocess, threading, time, socket
 LIVE = '--live' in sys.argv
-argv = [a for a in sys.argv[1:] if a != '--live']
+WIDE = '--wide' in sys.argv
+argv = [a for a in sys.argv[1:] if a not in ('--live', '--wide')]
 from twbase import *
 import twbase
 from cogssim import CoGS
 from cwref import Ref
 OUT = argv[0] if argv else None
-FIX = 'tcwin.fix'
+FIX = 'tcwinw.fix' if WIDE else 'tcwin.fix'
+WEBD = os.environ.get('CWWEBD', '../../cogs-web/engine/webd')
 SITE, ENG = 8152, 8151
 X4 = 0x300000                                   # where the emulator loads the fourth bank
 
@@ -34,6 +45,10 @@ PAGES = {
 <table border="1"><tr><th>Model</th><th>Year</th></tr><tr><td>Apple IIGS</td><td>1986</td></tr><tr><td>Apple IIc Plus</td><td>1988</td></tr></table>
 </body></html>''',
     '/dash.html': '''<html><head><meta charset="utf-8"><title>Caf\u00e9 \u2014 open</title></head><body><p>A title with a long dash and an accent.</p></body></html>''',
+    # (every word of this one is on it once: a line is known by its first word)
+    '/words.html': '<html><head><title>Words</title></head><body><h1>Words</h1>\n' + ''.join(
+        '<p>%s</p>\n' % ' '.join('%c%c%d' % (97 + i % 26, 97 + j % 26, 100 + (i * 37 + j * 11) % 900) for j in range(70 + 30 * (i % 3)))
+        for i in range(30)) + '</body></html>',
     '/form.html': '''<html><head><title>A form</title></head><body>
 <form action="/search" method="get"><input type="text" name="q" size="20"> <input type="submit" value="Search"></form>
 <p>Type a word and send it.</p>
@@ -82,7 +97,7 @@ def serve():
 kept = []
 if LIVE:
     serve()
-    webd = subprocess.Popen([os.path.abspath('../../cogs-web/engine/webd'), '--port', str(ENG)],
+    webd = subprocess.Popen([os.path.abspath(WEBD), '--port', str(ENG)],
                             stderr=open('/tmp/tcwin-webd.log', 'w'))
     for i in range(50):
         try: socket.create_connection(('127.0.0.1', ENG), 0.2).close(); break
@@ -142,10 +157,31 @@ def find(nib_hi, nib_lo, y0=0, y1=240):
         for i in range(153):
             if row[i] in (want, alt): return 2 * i, y
     return None
-def pageclick(x, y):                            # a place of the page -> the screen (window at 0,0)
-    click(6 + x - fw('v_xo'), 30 + y - fw('v_off'))
+def wx(): return (twbase.cpu.rd16(twbase.cpu.D + 0x08) + 40) & 0xFFFF     # the window's corner on the screen
+def wy(): return (twbase.cpu.rd16(twbase.cpu.D + 0x0A) + 16) & 0xFFFF
+def pageclick(x, y):                            # a place of the page -> the screen
+    click(wx() + 6 + x - fw('v_xo'), wy() + 30 + y - fw('v_off'))
+def maxbutton():                                # the button at the window's top right: as large as it goes, and back
+    click(wx() + w('CW') - 28, wy() + 6)
+def drag(dw, dh=0):
+    """the window's corner at the bottom right, moved by that much"""
+    gx, gy = wx() + w('CW') - 7, wy() + w('CH') - 7
+    twbase.cpu.events += [(0, gx, gy, 0)]; settle()
+    twbase.cpu.events += [(1, gx, gy, 0), (0, gx + dw, gy + dh, 0), (2, gx + dw, gy + dh, 0)]; settle(); settle()
 BASE = 'http://127.0.0.1:%d/' % SITE
-RQ = 'card:/e/%s?t=240&c=9&h=240'
+WD = [286]                                      # the width the window asks for (what it shows of the page)
+class Rq:
+    def __mod__(s, verb): return 'card:/e/%s?t=240&c=10&h=240&w=%d' % (verb, WD[0])
+RQ = Rq()
+def paper(what):
+    """right of the page's width the rows are the paper"""
+    pw = fw('v_pw')
+    bad = [y for y in range(240) if ref.rawrows[y][pw:] != bytes([215]) * (306 - pw)]
+    check(not bad and fw('v_xo') == 0 and fw('v_vw') == pw, '%s: the page is %d wide, as the window shows, and the paper right of it (%d rows not)' % (what, pw, len(bad)))
+def lines():
+    """the text lines in the rows the engine sent: (the row the line's box starts at, the row its ink starts at)"""
+    blank = [r == bytes([215]) * 306 for r in ref.rawrows]
+    return [(y - 3, y) for y in range(7, 231) if not blank[y] and blank[y - 1] and blank[y - 2] and blank[y - 3]]
 
 cpu = boot()
 settle()
@@ -156,6 +192,22 @@ check(w('CW') < 320, 'it opens at its own size (%d wide)' % w('CW'))
 typ('127.0.0.1:%d/' % SITE); key(0x0D)
 check(w('NCARD') == 2, 'the card is a CoGS card')
 check(asked() == (RQ % 'go') + '&u=' + BASE, 'the card was asked: %s' % asked())
+check(fw('v_cap') == (1 if WIDE else 0), 'the engine %s (its CWR_INFO is %d bytes)' % ('takes the width' if fw('v_cap') else 'takes no width', ref.infolen))
+if WIDE:
+    # the window is left as it is and the page is as wide as it shows
+    check(w('CW') == 304 and fw('v_on') == 1 and fw('v_pw') == 286, 'the window stays %d wide and the page is laid out %d wide' % (w('CW'), fw('v_pw')))
+    same('the first page at the window\'s width')
+    paper('the first page')
+    pic('cww_a_286')
+    if OUT: ref.png(OUT + '/cww_a_rows.png')
+    n1 = len(card.streams)
+    maxbutton()
+    WD[0] = 302
+    check(w('CW') == 320 and len(card.streams) == n1 + 1 and asked() == RQ % 'again', 'the window made as large as it goes: the page is asked for again (%s)' % asked())
+    paper('as large as it goes')
+else:
+    WD[0] = 302                                 # (the window was made as large as it goes, below)
+    check(fw('v_pw') == 306, 'the page is 306 wide')
 check(fw('v_on') == 1, 'the engine\'s page is up')
 check(bstr(0xFC00) == b'CoGS Web test', 'the title is the page\'s: %r' % bstr(0xFC00))
 check(bstr(0xF800) == BASE.encode(), 'the address line: %r' % bstr(0xF800))
@@ -163,7 +215,7 @@ check(w('CW') == 320, 'the window is as large as it goes (%d)' % w('CW'))
 check(w('NLINES') <= 1 and w('SBON') == 0, 'Marc\'s own page is empty (%d lines)' % w('NLINES'))
 check(card.stream is None, 'the stream is closed')
 same('the first page')
-check(fw('v_vw') == 302 and fw('v_vh') == 136 and fw('v_xo') == 2, 'the window shows 302 x 136 of it (%d x %d from %d)'
+check(fw('v_vw') == 302 and fw('v_vh') == 136 and fw('v_xo') == (0 if WIDE else 2), 'the window shows 302 x 136 of it (%d x %d from %d)'
       % (fw('v_vw'), fw('v_vh'), fw('v_xo')))
 pic('cw_a_page')
 if OUT: ref.png(OUT + '/cw_a_rows.png')
@@ -326,13 +378,32 @@ pic('cw_n_saved')
 typ('127.0.0.1:%d/page2.html' % SITE); key(0x0D)
 check(fw('v_on') == 1 and bstr(0xFC00) == b'Second page', 'the next address is the card\'s')
 # 12. the window at its own size again: the page is shown as far as it fits
+n1 = len(card.streams)
 click(292, 6)                                   # the button at the top right puts it back
 check(w('CW') == 304 and fw('v_on') == 1, 'the window at its own size (%d wide)' % w('CW'))
-check(fw('v_vw') == 286 and fw('v_xo') == 10 and fw('v_vh') == 126, 'shows %d x %d of the page from dot %d' % (fw('v_vw'), fw('v_vh'), fw('v_xo')))
+if WIDE:
+    WD[0] = 286
+    check(len(card.streams) == n1 + 1 and asked() == RQ % 'again' and fw('v_vh') == 126, 'the page is asked for again at that width (%s)' % asked())
+    same('at its own size')
+    paper('at its own size')
+else:
+    check(len(card.streams) == n1, 'the card is not asked')
+    check(fw('v_vw') == 286 and fw('v_xo') == 10 and fw('v_vh') == 126, 'shows %d x %d of the page from dot %d' % (fw('v_vw'), fw('v_vh'), fw('v_xo')))
 pic('cw_o_small')
 n1 = len(card.streams)
 typ('127.0.0.1:%d/' % SITE); key(0x0D)
-check(w('CW') == 320 and fw('v_on') == 1, 'a new address makes it large again')
+if WIDE:
+    check(w('CW') == 304 and fw('v_on') == 1 and asked() == (RQ % 'go') + '&u=' + BASE, 'a new address leaves the window as it is (%s)' % asked())
+    paper('the new address')
+    maxbutton()
+    WD[0] = 302
+    check(w('CW') == 320 and asked() == RQ % 'again', 'and as large as it goes again')
+    same('as large as it goes again')
+else:
+    WD[0] = 286
+    check(asked() == (RQ % 'go') + '&u=' + BASE, 'the new address is asked for at the width the window has then')
+    WD[0] = 302
+    check(w('CW') == 320 and fw('v_on') == 1, 'a new address makes it large again')
 # 13. Esc while the card is still working
 card.stall = 100000
 def esc(): twbase.cpu.events.append((3, 300, 20, 0x1B, 0))
@@ -387,6 +458,131 @@ click(101, 193)
 typ('127.0.0.1:%d/page2.html' % SITE); key(0x0D)
 check(w('WIN') == 21 and fw('v_on') == 1 and bstr(0xFC00) == b'Second page', 'opened again: the card draws')
 same('opened again')
+if WIDE:
+    # 19. the window's corner dragged: the page follows the window's width
+    def inkof(rowsraw, y):
+        """the line whose box has row y of those rows, or the next one down: the row its ink starts at"""
+        blank = [r == bytes([215]) * 306 for r in rowsraw]
+        for yy in range(7, 231):
+            if not blank[yy] and blank[yy - 1] and blank[yy - 2] and blank[yy - 3] and yy + 10 > y: return yy
+        return None
+    def run(rowsraw, y):
+        """the rows around y that have something on them: first, one past the last"""
+        blank = [r == bytes([215]) * 306 for r in rowsraw]
+        a = b = y
+        while a > 0 and not blank[a - 1]: a -= 1
+        while b < 240 and not blank[b]: b += 1
+        return a, b
+    def keptline(old, off, what):
+        """the line the window started at is the one it starts at now (or, at a page's end, is in it)"""
+        k = fw('v_kept')
+        a, b = run(old, off)
+        if b - a > 20:
+            # a picture: its first row is the screen's first, and the window's
+            a2, b2 = run(ref.rawrows, 4)
+            check(k == 4 and fw('v_off') == 0 and a2 == 4 and b2 - a2 > 20,
+                  '%s: the window started in a picture (rows %d to %d of the old screen); the picture\'s first row starts it now (rows %d to %d)'
+                  % (what, a, b - 1, a2, b2 - 1))
+            return
+        ink = inkof(old, off)
+        # the line's first word and the space after it, wherever that is in the new line
+        cols = [any(old[ink + j][x] != 215 for j in range(9)) for x in range(4, 120)] if ink is not None else []
+        end = next((x for x in range(len(cols) - 3) if not any(cols[x:x + 3]) and any(cols[:x])), None)
+        blk = [old[ink + j][4:4 + end + 3] for j in range(9)] if end is not None else None
+        wd = end + 3 if end is not None else 0
+        # (the ink starts a few rows into the line's box: three for the page's text, more or fewer for a heading)
+        at = [(x, d) for d in range(0, 9) for x in range(0, 306 - wd)
+              if k + d + 9 <= 240 and all(ref.rawrows[k + d + j][x:x + wd] == blk[j] for j in range(9))
+              and (x == 0 or all(ref.rawrows[k + d + j][x - 1] == 215 for j in range(9)))] if blk else []
+        there = fw('v_off') == (k if k > 4 else 0) or (fw('v_off') == fw('v_max') and fw('v_off') <= k < fw('v_off') + fw('v_vh'))
+        check(bool(at) and there, '%s: the line the window started at (row %d of the old screen) is at row %d of the new one, the window at row %d (its first dots at x %s)'
+              % (what, off, k, fw('v_off'), at[:2]))
+    def resize(dw, wd, what, shot=None):
+        """the corner moved dw dots: the page is asked for again at wd, from the window's line"""
+        off, old, n = fw('v_off'), list(ref.rawrows), len(card.streams)
+        if dw is None: maxbutton()
+        else: drag(dw)
+        WD[0] = wd
+        check(len(card.streams) == n + 1 and asked() == (RQ % 'again') + ('&y=%d' % off if off else ''),
+              '%s: the window is %d wide, the page asked for again (%s)' % (what, w('CW'), asked()[13:]))
+        same(what); paper(what)
+        if off: keptline(old, off, what)
+        if shot: pic(shot)
+    typ('127.0.0.1:%d/' % SITE); key(0x0D)
+    WD[0] = 286
+    check(w('CW') == 304 and fw('v_pw') == 286 and asked() == (RQ % 'go') + '&u=' + BASE, 'the first page in the window at its own size, 286 wide')
+    resize(-64, 222, 'the corner 64 dots in', 'cww_b_222')
+    check(w('CW') == 240, 'the window is 240 wide')
+    for i in range(9): key(0x0A)
+    same('nine arrows down at 222 wide')
+    check(fw('v_off') > 0 and fw('v_first') > 0, 'the window is part way down the engine\'s screen, and that down the page (row %d, line %d)' % (fw('v_off'), fw('v_first')))
+    resize(40, 262, 'the corner 40 dots out')
+    typ('127.0.0.1:%d/words.html' % SITE); key(0x0D)
+    check(fw('v_pw') == 262 and bstr(0xFC00) == b'Words', 'a page of words, 262 wide')
+    for i in range(11): key(0x0A)
+    same('eleven arrows down the words')
+    resize(-200, 182, 'as narrow as the window goes', 'cww_c_182')
+    check(w('CW') == 200, 'the window is 200 wide')
+    for i in range(3): key(0x0A)
+    resize(None, 302, 'as large as it goes')
+    for i in range(2): key(0x0A)
+    resize(None, 182, 'and back')
+    key(0x0A)
+    resize(60, 242, 'wider by the corner')
+    # the first page to its end at that width: the pictures are made for it
+    typ('127.0.0.1:%d/' % SITE); key(0x0D)
+    allp = True
+    for i in range(30):
+        key(0x20)
+        allp = allp and all(r[242:] == bytes([215]) * 64 for r in ref.rawrows)
+        if fw('v_place') >= 1000: break
+    check(allp and fw('v_place') >= 1000, 'to the page\'s end, 242 wide (%d Spaces): nothing right of the page' % (i + 1))
+    same('the end of the page, 242 wide'); paper('the end of the page')
+    pic('cww_d_242_end')
+    resize(40, 282, 'wider at the page\'s end')
+    check(fw('v_place') >= 1000, 'the end of the page is still in the window (place %d)' % fw('v_place'))
+    n1 = len(card.streams)
+    gy = w('CH')
+    drag(0, -30)
+    check(w('CH') == gy - 30 and len(card.streams) == n1, 'the window made shorter and no narrower: the card is not asked')
+    drag(0, 30)
+    # a form's field, and the window resized while it is typed
+    typ('127.0.0.1:%d/form.html' % SITE); key(0x0D)
+    check(fw('v_pw') == 282 and bstr(0xFC00) == b'A form', 'the form, 282 wide')
+    resize(-80, 202, 'narrower with the form up', 'cww_e_form_202')
+    at = find(0, 0, 4)
+    pageclick(at[0] + 10, at[1] + 5)
+    check(fw('v_ask') == 1 and w('ADRFOC') == 1, 'a click in the field: the address line takes its text')
+    n1 = len(card.streams)
+    drag(40)
+    WD[0] = 242
+    check(fw('v_ask') == 0 and w('ADRFOC') == 0 and bstr(0xF800) == (BASE + 'form.html').encode(),
+          'the window resized while the field is typed: the field is left and the address is in its line (%r)' % bstr(0xF800))
+    check(len(card.streams) == n1 + 1 and asked() == RQ % 'again', 'and the page asked for again (%s)' % asked()[13:])
+    same('the form, 242 wide'); paper('the form')
+    pageclick(at[0] + 10, at[1] + 5)            # (the field is where it was: at the page's left)
+    check(fw('v_ask') == 1, 'the field again')
+    typ('pie'); key(0x0D)
+    check(bstr(0xFC00) == b'Found pie' and fw('v_pw') == 242, 'the field typed and sent at that width: %r' % bstr(0xFC00))
+    same('the form\'s answer, 242 wide')
+    # Esc while the page is asked for again: it stays as it was, and is not asked for by itself
+    typ('127.0.0.1:%d/' % SITE); key(0x0D)
+    card.stall = 100000
+    card.after[0x71] = (card.seen.get(0x71, 0) + 3, esc)
+    n1 = len(card.streams)
+    drag(-40)
+    WD[0] = 202
+    card.stall = 0; del card.after[0x71]
+    check(len(card.streams) == n1 + 1 and fw('v_err') == 0xE6 and fstr('v_msg') == b'Stopped.' and fw('v_on') == 1,
+          'Esc while it is asked for again: stopped (error %02X, %r)' % (fw('v_err'), fstr('v_msg')))
+    check(card.stream is None, 'the stream was closed')
+    idle(8)
+    check(len(card.streams) == n1 + 1, 'and the card is not asked again by itself')
+    ref = Ref()
+    typ('127.0.0.1:%d/page2.html' % SITE); key(0x0D)
+    check(fw('v_pw') == 202 and bstr(0xFC00) == b'Second page', 'the next address is laid out at the window\'s width (%d)' % fw('v_pw'))
+    same('after the stopped one'); paper('after the stopped one')
+    pic('cww_f_202')
 print('  answers so far:'
 
 , [(p[:40], a['ops'][:8], a['rows']) for p, a in answers])

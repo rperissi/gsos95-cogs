@@ -9,12 +9,22 @@
 ; and every page on a machine with another card or none.
 ;
 ; The engine is asked as CoGS Web asks it (cogs-web/gs/rows.h): a GET
-; through the card's byte stream, "card:/e/go?t=240&c=9&h=240&u=...",
+; through the card's byte stream, "card:/e/go?t=240&c=10&h=240&w=...&u=...",
 ; answered with finished rows of a 306 x 240 page, a byte a pixel. Each
 ; row is turned into the desktop's 16 colors as it comes (cwpair.py) and
 ; kept in a bank of its own, 153 bytes a row. The window shows as many of
 ; the 240 rows as it has room for; moving inside them asks the card for
 ; nothing, and at their edge the engine is asked for more lines.
+;
+; The page's width. w= is how many dots of the page the window shows. An
+; engine that takes it (c=10 in rows.h) lays the page out that wide and
+; says so in its CWR_INFO, which is then 20 bytes and has the width in
+; it (v_cap, v_pw): the window is left the size it is, and when its
+; width changes the page is asked for again at the new one, from the
+; line the window started at (xf_cw_idle, cw_again). An engine that does
+; not (firmware up to 1.50) sends the 16 bytes it always has and a page
+; 306 wide: a window narrower than the screen is made as large as it
+; goes, and narrower than that it shows the middle of the page.
 ;
 ; Two kinds of code here. Marc's convention (the data bank is the main
 ; bank) holds for everything that draws or touches the browser: cw_ and
@@ -83,10 +93,13 @@ xf_cw_load:
         and v_mode
         ENDB
         cmp #0
-        beq @no
+        bne *+5
+        jmp @no
         jsr cw_mem
-        bcs @no
+        bcc *+5
+        jmp @no
         jsr cw_setup
+        jsr cw_geo              ; (the width to ask for)
         OWN
         lda #cw_s_go
         jsr ce_rq
@@ -122,8 +135,13 @@ xf_cw_load:
         jsr cw_bcp
         jsr cw_blank
         jsr cw_after
+        OWN
+        lda v_cap               ; the page is as wide as the window shows:
+        ENDB                    ; the window stays the size it is
+        cmp #0
+        bne @fit
         jsr cw_fit
-        clc
+@fit:   clc
         rtl
 @bad:   lda v_opened
         ENDB
@@ -322,6 +340,7 @@ xf_cw_ret:
         clc
         rtl
 @go:    jsr cw_setup
+        jsr cw_geo
         OWN
         stz v_ask
         lda #cw_s_set
@@ -347,6 +366,66 @@ xf_cw_ret:
         CALL redraw_top
         sec
         rtl
+
+; once round the main loop (from xf_mine_tick, mines.s). The window's
+; width is not the one the page was asked for at, and the engine takes
+; a width: the page again at this one. Nothing while a menu is open
+xf_cw_idle:
+        OWN
+        lda v_on
+        and v_cap
+        ENDB
+        cmp #0
+        beq @r
+        lda WIN
+        cmp #21
+        bne @r
+        lda MENU
+        ora DROP
+        ora SHUT
+        ora NDAWAS
+        bne @r
+        lda NWIN
+        beq @r
+        jsr cw_geo
+        OWN
+        lda v_vw
+        eor v_wask
+        ENDB
+        cmp #0
+        beq @r
+        CALL cur_hide
+        jsr cw_again
+        CALL redraw_top
+        CALL cur_show
+@r:     rtl
+
+; the page in hand at the window's width, from the line the window
+; starts at. The engine says where that line is on its new screen
+cw_again:
+        jsr cw_unask            ; (a field that was being typed is left)
+        jsr cw_setup
+        OWN
+        lda #cw_s_again
+        jsr ce_rq
+        lda v_off
+        beq @ny
+        lda #cw_s_y
+        jsr ce_rqs
+        lda v_off
+        jsr ce_rqn
+@ny:    lda #0
+        jsr ce_run
+        bcs @e
+        lda v_kept
+        cmp #$FFFF
+        beq @e
+        cmp #5                  ; (its first line has the four rows above it)
+        bcs @set
+        lda #0
+@set:   sta v_off
+@e:     ENDB
+        jmp cw_after
 
 ; ================================================================
 ; drawing and the browser's side (the data bank is the main one)
@@ -633,7 +712,7 @@ cw_fit: lda WIN
 @r:     rts
 
 ; how much of the page the window shows: v_vw across (from v_xo of the
-; page's 306), v_vh rows
+; page's v_pw), v_vh rows
 cw_geo: lda CW
         sec
         sbc #12+CWBARW
@@ -657,10 +736,12 @@ cw_geo: lda CW
         OWN
         sta v_vw
         stx v_vh
-        lda #CWPW
+        lda v_pw                ; the middle of a page wider than the window
         sec
         sbc v_vw
-        lsr
+        bcs @mid
+        lda #0                  ; (a narrower one from its left: the paper is right of it)
+@mid:   lsr
         and #$FFFE
         sta v_xo
         ENDB
@@ -1170,6 +1251,10 @@ ce_rq:  pha
         pla
         jsr ce_rqs
         lda #cw_s_scr
+        jsr ce_rqs
+        lda v_vw                ; the dots across the window shows
+        sta v_wask
+        jmp ce_rqn
 ; add the words at A (length byte first)
 ce_rqs: sta LP
         lda (LP)
@@ -1539,6 +1624,8 @@ ce_run: sta v_go
         stz v_wf
         stz v_keep
         stz v_save
+        lda #$FFFF
+        sta v_kept
         lda v_go
         and #2
         bne @o
@@ -1762,14 +1849,28 @@ op_info:
         jsr ce_t1
         plx
         bcs @r
-        cpx #16
+        cpx #20
         bcs @n
         sep #$20
         sta v_inf,x
         rep #$20
 @n:     inx
         bra @l
-@d:     lda v_inf+2
+@d:     stz v_cap               ; 20 bytes: the engine takes w=, and this is
+        lda #CWPW               ; the width the page is laid out at
+        sta v_pw
+        lda v_c
+        cmp #20
+        bcc @d1
+        inc v_cap
+        lda v_inf+18
+        sta v_kept
+        lda v_inf+16
+        beq @d1                 ; (no page)
+        cmp #CWPW+1
+        bcs @d1
+        sta v_pw
+@d1:    lda v_inf+2
         sta v_first
         lda #$FFFF
         sta v_place
@@ -2647,7 +2748,8 @@ cj_more:
 ; words and tables (this bank)
 ; ================================================================
 cw_s_base: .byte .strlen("card:/e/"), "card:/e/"
-cw_s_scr: .byte .strlen("?t=240&c=9&h=240"), "?t=240&c=9&h=240"
+cw_s_scr: .byte .strlen("?t=240&c=10&h=240&w="), "?t=240&c=10&h=240&w="
+cw_s_again: .byte .strlen("again"), "again"
 cw_s_go: .byte .strlen("go"), "go"
 cw_s_key: .byte .strlen("key"), "key"
 cw_s_click: .byte .strlen("click"), "click"
@@ -2706,6 +2808,10 @@ v_off:    .word 0               ; the first of the 240 rows the window shows
 v_vh:     .word 0               ; rows the window shows
 v_vw:     .word 0               ; and dots across
 v_xo:     .word 0               ; from this dot of the page
+v_pw:     .word CWPW            ; the width the page in the rows is laid out at
+v_cap:    .word 0               ; the engine takes w= (its CWR_INFO said so)
+v_wask:   .word 0               ; the width the last request asked for
+v_kept:   .word $FFFF           ; cw_again: the row of the new screen the window's line is at
 v_max:    .word 0
 v_want:   .word 0
 v_it:     .word 0
@@ -2743,7 +2849,7 @@ v_ln:     .word 0
 v_rql:    .word 0
 v_q:      .res 6
 v_rb:     .res 18
-v_inf:    .res 18
+v_inf:    .res 22
 v_msg:    .res 96
 v_url:    .res 204
 v_ttl:    .res 66
