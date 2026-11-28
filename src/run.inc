@@ -6,10 +6,12 @@
 ;   :Volume:Folder:Name     a full path ('/' may be typed for ':')
 ;   Volume:Folder:Name      the same, the first ':' left out
 ;   *:Folder:Name           on the volume GS/OS95 started from
-;   Name                    in the root of the start volume; if it is not
-;                           there, a program of that name on any volume,
-;                           root and first folder level (app_find, as
-;                           for documents), then a volume of that name
+;   Name                    in the root of the start volume, then in its
+;                           System folder (the Finder), then a volume of
+;                           that name. No search over all drives, and the
+;                           volume is looked for here (run_vol), not by
+;                           GS/OS: both took far too long to say there is
+;                           no such name
 ; What was typed stays in the field for the next time. Nothing found:
 ; message RUNMSG, drawn here (wc_msg has no sprite for it).
 ; ================================================================
@@ -23,6 +25,10 @@ runent: .res 4                  ; a path list entry: type, aux type ...
 runpath: .res 2+RUNMAX          ; ... and the full path
 RUNN:   .res 2
 RUNSK:  .res 2
+RUNVS:  .res 2                  ; run_vol: where the volume name starts in runbuf,
+RUNVL:  .res 2                  ; its length,
+RUNDV:  .res 2                  ; the device asked,
+RUNC:   .res 2                  ; characters left to compare
         .popseg
 
 xf_run_draw:
@@ -205,19 +211,42 @@ run_ok: lda runbuf
         ldx #boss
         jsr run_try
         bcc @open
+        ; then "*:System:" + name. boss holds 66 characters
+        lda runbuf
+        cmp #56
+        bcs @typed
+        lda #$3A2A              ; "*:"
+        sta boss+2
+        lda #$7953              ; "Sy"
+        sta boss+4
+        lda #$7473              ; "st"
+        sta boss+6
+        lda #$6D65              ; "em"
+        sta boss+8
+        lda #$003A              ; ":"
+        sta boss+10
         ldx #0
-@c2:    lda runbuf,x
-        sta boss,x
+@c2:    lda runbuf+2,x
+        sta boss+11,x
         inx
         inx
-        cpx #2+RUNMAX
+        cpx runbuf
         bcc @c2
-        JSLF xf_app_find
-        bcc @typed              ; no program: perhaps a volume of that name
-        ldx #launchbuf
-        bra @build
-@typed: ldx #runbuf
-@build: jsr run_try
+        lda runbuf
+        clc
+        adc #9
+        sta boss
+        ldx #boss
+        jsr run_try
+        bcc @open
+@typed: lda runbuf+2                ; a path, or perhaps a volume of that name
+        and #$00FF
+        cmp #'*'
+        beq @star
+        jsr run_vol                 ; the volume it names has to be there
+        bcs @nf
+@star:  ldx #runbuf
+        jsr run_try
         bcs @nf
 @open:  lda gfi_pb+8
         sta runent
@@ -230,6 +259,97 @@ run_ok: lda runbuf
 @nf:    lda #RUNMSG             ; not found, the box stays
         CALL show_msg
         rts
+
+; Is the volume that runbuf names there? C=0: yes. It is the first part of
+; what was typed, with or without ':' in front. Each device is asked here
+; and the 5.25" drives are left out, as My Computer does it. GetFileInfo on
+; a volume that is not there has GS/OS go round every device, and an empty
+; 5.25" drive takes seconds to say so (12 s for "cogs" on a IIGS with two).
+run_vol:
+        stz RUNVS
+        lda runbuf+2
+        and #$00FF
+        cmp #':'
+        bne @len
+        inc RUNVS
+@len:   ldx RUNVS
+        stz RUNVL
+@l:     cpx runbuf
+        bcs @got
+        lda runbuf+2,x
+        and #$00FF
+        cmp #':'
+        beq @got
+        inx
+        inc RUNVL
+        bra @l
+@got:   lda RUNVL
+        bne @some
+        sec
+        rts
+@some:  lda #1
+        sta RUNDV
+@dev:   lda RUNDV
+        sta dinfo_pb+2
+        lda #$202C              ; DInfo
+        ldx #dinfo_pb
+        CALL gsos
+        bcc @ok
+        cmp #$0011              ; no device of that number: the end
+        bne @next
+        sec
+        rts
+@ok:    lda dinfo_pb+8          ; a 5.25" drive (block device, removable, ID 0)
+        and #$0084
+        cmp #$0084
+        bne @ask
+        lda dinfo_pb+20
+        beq @next
+@ask:   lda #$2008              ; Volume
+        ldx #volume_pb
+        CALL gsos
+        bcs @next
+        ldy #0                  ; the name comes with ':' in front
+        lda volname_buf+2
+        sta RUNC
+        lda volname_buf+4
+        and #$00FF
+        cmp #':'
+        bne @cmp
+        iny
+        dec RUNC
+@cmp:   lda RUNC
+        cmp RUNVL
+        bne @next
+        ldx RUNVS
+@c:     lda volname_buf+4,y
+        jsr run_up
+        sta RUNN
+        lda runbuf+2,x
+        jsr run_up
+        cmp RUNN
+        bne @next
+        inx
+        iny
+        dec RUNC
+        bne @c
+        clc
+        rts
+@next:  inc RUNDV
+        lda RUNDV
+        cmp #64
+        bcc @dev
+@no:    sec
+        rts
+
+; the character in A as a capital
+run_up: and #$00FF
+        cmp #'a'
+        bcc @r
+        cmp #'z'+1
+        bcs @r
+        and #$00DF
+@r:     rts
 
 ; is the GS/OS string at X there? C=0: yes, runpath its full path, gfi_pb its file info
 run_try:

@@ -4,6 +4,10 @@
 #   - a desktop shortcut and a Start > Programs entry point at it
 #     (*:System:GSOS95.LNK and GSOS95.PRG, lists 0 and 1 of plist.s)
 #   - its icon goes to *:Icons as a Finder icon file (cogsicon.py)
+#   - the desk accessory Mr.Apple is set inactive (the file stays). It
+#     installs a heartbeat task that turns color 1 of palettes 1 to 5 round
+#     every ten ticks in any program that starts the Desk Manager. CoGS Web
+#     gives those palettes to the pictures on a page, so they flashed
 #
 #   python3 mkcogsimg.py <image in> <image out> <CoGS.Web file> [GSOS95.S16]
 #
@@ -17,6 +21,7 @@ from cogsicon import icon_file
 LNKSZ = 72                      # plist.s: type, aux type, path (length word + characters)
 LNKMAX, PRGMAX = 6, 12
 APPNAME = 'CoGS.Web'
+INACTIVE = ['SYSTEM/DESK.ACCS/MR.APPLE']
 
 def case_bits(name):
     # GS/OS keeps lower case in the two version bytes: bit 15 set, bit 14 the first character
@@ -86,6 +91,14 @@ def main():
     if v.lookup('ICONS/' + ICN.upper()): v.delete('ICONS/' + ICN.upper())
     v.add_file('ICONS', ICN.upper(), 0xCA, 0x0000, icon_file(APPNAME.upper(), 0xB3, 0))
     set_case(v, 'ICONS/' + ICN.upper(), ICN)
+
+    # Mr.Apple inactive: bit 15 of the aux type, as the Finder's Inactive box sets it
+    for name in INACTIVE:
+        e = v.lookup(name)
+        if e:
+            b, off, _ = e
+            v.d[b * 512 + off + 0x20] |= 0x80
+            print('inactive: %s' % name)
 
     d, _ = v.read(v.lookup('SYSTEM/GSOS95')[2])
     assert d == open(app, 'rb').read()
