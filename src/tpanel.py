@@ -29,7 +29,7 @@ def pic(name):
     if OUT: render(twbase.cpu, '%s/%s.png' % (OUT, name), 3)
 def ops(): return [x[1] for x in net.log if x[0] == 'cogs']
 def panel():                                        # Start > Settings, then the eighth entry
-    click(67, 193)
+    click(79, 193)
     for i in range(8): key(0x15)
     key(0x0D)
 # where things are on the screen: the window is 240 wide at x 40, y 8
@@ -49,7 +49,7 @@ def button(n): click(WX0 + 62 + 60 * n + 27, WY0 + 158)
 
 cpu = boot(); settle()
 check(w('NDAON') == 1, 'a CoGS card in the machine: the desk tools are started at startup (for the card\'s CDA)')
-click(67, 193)
+click(79, 193)
 check(w('WIN') == 6, 'Settings window open (WIN %d)' % w('WIN'))
 pic('panel-settings')
 for i in range(8): key(0x15)

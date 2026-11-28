@@ -1079,16 +1079,17 @@ kbbbbGbbk
 ..kkkkk..
 """
 # CoGS fork: CoGS Web in Start > Programs > Internet (the small gear of cogsicon.py)
+# and in the taskbar. Dark blue with a white hole, so it is not taken for the mine of Minesweeper
 ICONS['i_mcweb'] = """
-...kkk...
-.k.kkk.k.
-..kkkkk..
-kkkkbkkkk
-kkkbcbkkk
-kkkkbkkkk
-..kkkkk..
-.k.kkk.k.
-...kkk...
+...nnn...
+.n.nnn.n.
+..nnnnn..
+nnnwwwnnn
+nnnwcwnnn
+nnnwwwnnn
+..nnnnn..
+.n.nnn.n.
+...nnn...
 """
 ICONS['i_net'] = """
 ................

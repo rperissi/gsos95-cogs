@@ -55,7 +55,7 @@ ok = True
 def check(cond, msg):
     global ok
     print(('ok  ' if cond else 'FEHLER ') + msg); ok &= bool(cond)
-click(101, 193)
+click(113, 193)                         # with a CoGS card the gear is first and the row stands 12 to the right
 typ('frogfind.com'); key(0x0D)
 check(w('NCARD') == 2, 'CoGS erkannt (NCARD=%d)' % w('NCARD'))
 check(bstr(0xFC00) == b'FrogFind!' and txt().count(b'Welt') == 400, 'HTTP ueber CoGS (mehrere DATA-Rahmen)')
@@ -79,7 +79,7 @@ typ('gibtsnicht.test'); key(0x0D)
 check(b'nicht gefunden' in txt(), 'DNS-Fehler ueber die Karte')
 key(0x1B)
 # Dialog: Testen zeigt CoGS
-click(65, 193); dclick(40 + 12 + 30, 16 + 32 + 72 + 8)
+click(77, 193); dclick(40 + 12 + 30, 16 + 32 + 72 + 8)
 click(40 + 8 + 30, 6 + 180 - 24 + 7)
 check(w('DSM1') == lbl['ws_cogsok'] and w('DSM1D') == 3, 'Dialog: CoGS bereit (WLAN)')
 check(w('DSM2') == lbl['ws_dnsok'], 'Dialog: DNS-Probe ueber die Karte')

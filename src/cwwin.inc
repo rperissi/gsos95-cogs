@@ -566,6 +566,58 @@ xf_cw_stpg:
 @r:     rtl
         .include "cwstart.inc"
 
+; ---------- the gear of CoGS Web in the taskbar ----------
+; With a CoGS card the gear is the first quick-launch picture, next to
+; Start, and the seven of GS/OS95 stand QLW to the right (QLX in the main
+; bank; the task buttons follow it in windows.s). With no card QLX is 0
+; and the taskbar is Marc's. The card is looked for once
+QLW = 12
+xf_cw_qdraw:
+        OWN
+        ldx v_ql
+        ENDB
+        txa
+        bne @k
+        JSLF xf_cg_there        ; register reads only
+        ldx #1
+        bcs @s
+        ldx #QLW+1
+@s:     OWN
+        stx v_ql
+        ENDB
+        txa
+@k:     dec a
+        sta QLX
+        beq @r
+        lda #49
+        sta SX
+        lda #189
+        sta SY
+        lda #i_mcweb
+        sta SPR
+        CALL blit4
+        lda QLX
+        sta DXO                 ; draw_taskbar0 puts it back to 0 behind the row
+@r:     rtl
+; A click in the taskbar's row. C=1: it was the gear, CoGS Web starts.
+; C=0: A = MX less the gear's room, for the row of GS/OS95
+xf_cw_qclick:
+        lda QLX
+        beq @n
+        lda MX
+        cmp #47
+        bcc @n
+        cmp #47+QLW
+        bcs @n
+        JSLF xf_cw_start
+        sec
+        rtl
+@n:     lda MX
+        sec
+        sbc QLX
+        clc
+        rtl
+
 ; C=1: the host asked for (WB_HOST) is one that turns a present-day
 ; browser away. FrogFind and 68k.news answer the engine's User-Agent with
 ; "please come back on something older"; with Marc's they work, so his
@@ -2884,6 +2936,7 @@ v_st:     .word 0               ; our words are in the status line (2: while a p
 v_save:   .word 0
 v_once:   .word 0               ; the next page is Marc's to fetch (a download)
 v_oldh:   .word 0               ; this page is Marc's: its site turns the engine away
+v_ql:     .word 0               ; taskbar gear: 0 not looked yet, else QLX+1
 v_ovf:    .word 0
 v_xd:     .word 0
 v_xc:     .word 0

@@ -185,7 +185,7 @@ def lines():
 
 cpu = boot()
 settle()
-click(101, 193)
+click(113, 193)
 check(w('WIN') == 21, 'the Internet window is open')
 check(w('CW') < 320, 'it opens at its own size (%d wide)' % w('CW'))
 # 1. an address: the card draws the page
@@ -473,7 +473,7 @@ card.web = web
 # 18. the window closed and opened again
 key(0x1B)
 check(w('WIN') != 21, 'Esc closes the window')
-click(101, 193)
+click(113, 193)
 typ('127.0.0.1:%d/page2.html' % SITE); key(0x0D)
 check(w('WIN') == 21 and fw('v_on') == 1 and bstr(0xFC00) == b'Second page', 'opened again: the card draws')
 same('opened again')

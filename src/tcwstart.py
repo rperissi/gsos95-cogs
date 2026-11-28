@@ -40,7 +40,7 @@ def io_wr(s, r, v):
     oldwr(s, r, v & 0xFF)
 t3.AppCPU.io_rd, t3.AppCPU.io_wr = io_rd, io_wr
 cpu = boot(); settle()
-click(101, 193)
+click(113, 193)
 check(w('WIN') == 21 and bstr(0xFC00) == b'GS/OS95 Internet', 'a CoGS card: the Internet window with the start page')
 check(has('Browser-Engine von CoGS Web', 'Sichere Seiten (https)', 'TLS 1.2', 'Programme > Internet', 'Startseite von CoGS Web'),
       'the card\'s part is first (German)')

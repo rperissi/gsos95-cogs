@@ -11,7 +11,7 @@
 import struct, sys
 
 # letters as in assets.py CM: color numbers of the GS/OS95 palette
-CM = {'.': None, 'k': 0, 'd': 1, 'b': 4, 'c': 11, 'g': 14, 'w': 15}
+CM = {'.': None, 'k': 0, 'd': 1, 'b': 4, 'c': 11, 'n': 13, 'g': 14, 'w': 15}
 
 BIG = """
 ......kkk......
@@ -32,15 +32,15 @@ kkkwgbbwbbgdkkk
 """
 
 SMALL = """
-...kkk...
-.k.kkk.k.
-..kkkkk..
-kkkkbkkkk
-kkkbcbkkk
-kkkkbkkkk
-..kkkkk..
-.k.kkk.k.
-...kkk...
+...nnn...
+.n.nnn.n.
+..nnnnn..
+nnnwwwnnn
+nnnwcwnnn
+nnnwwwnnn
+..nnnnn..
+.n.nnn.n.
+...nnn...
 """
 
 def icon(art):

@@ -2501,6 +2501,7 @@ draw_taskbar0:
 @up:    BUTTON 2,188,42,11
 @lg:    ICON 6,190,i_startlogo
         TEXT 18,190,t_start,BLACK
+        JSLF xf_cw_qdraw        ; CoGS card: the gear of CoGS Web first, the row moves right by QLX
         ICON 49,189,i_qcomp     ; Schnellstart: Arbeitsplatz, Einstellungen, Ausfuehren
         ICON 61,189,i_qset
         ICON 73,189,i_qrun
@@ -2510,7 +2511,10 @@ draw_taskbar0:
         ICON 121,189,i_qdesk
         FILL 132,188,1,11,DKGRAY
         FILL 133,188,1,11,WHITE
-        SUNKEN 268,188,50,11    ; Infobereich: Netzwerksymbol und Uhr
+        stz DXO
+        ; Infobereich: Netzwerksymbol und Uhr. One sunken line as in Windows 95;
+        ; the second, black one showed as a bar over the clock
+        BEVEL 268,188,50,11,DKGRAY,WHITE
         jsr draw_tray
         jmp draw_clock
 
@@ -3842,7 +3846,9 @@ on_click:
         lda MY                  ; Schnellstart-Symbole neben dem Start-Knopf
         cmp #188
         bcc @noq
-        lda MX
+        JSLF xf_cw_qclick       ; the gear: CoGS Web starts (C=1). Else A = MX less QLX
+        bcc *+3
+        rts
         cmp #47
         bcc @noq
         cmp #131
@@ -4808,6 +4814,7 @@ ACTW:     .res 2
 slotuse:  .res NSLOT*2
 ORGDEP:   .res 2
 SDXO:     .res 2
+QLX:      .res 2                ; room in front of the quick-launch row (0, or 12 for the CoGS Web gear)
 SDYO:     .res 2
 CLIPR:    .res 2
 WAITOFF:  .res 2

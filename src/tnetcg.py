@@ -27,7 +27,7 @@ def dns2():
     return bytes(twbase.cpu.mem[a + 1:a + 1 + twbase.cpu.mem[a]]).decode()
 def opendlg():
     while w('WIN'): key(0x1B)                      # the control panel's window from last time
-    click(65, 193); dclick(40 + 12 + 30, 16 + 32 + 72 + 8)
+    click(77, 193); dclick(40 + 12 + 30, 16 + 32 + 72 + 8)
     check(w('WIN') == 22, 'the dialog is open')
 WX, WY = 40, 6
 def cardplus(): click(WX + 142 + 7, WY + 24 + 6)

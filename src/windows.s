@@ -673,6 +673,8 @@ draw_tasks:
 
 tb_x:   tax
         lda #TBX0
+        clc
+        adc QLX
 @l:     cpx #0
         beq @r
         clc
@@ -701,6 +703,8 @@ tb_count:
         lda #3
 @c:     tax
         lda #267-TBX0           ; bis zum Infobereich (Netzwerksymbol, Uhr)
+        sec
+        sbc QLX
         jsr gdiv
         sta TBWV
         rts
@@ -804,6 +808,8 @@ task_click:
         cmp #188
         bcc @no
         lda MX
+        sec
+        sbc QLX
         cmp #TBX0
         bcc @no
         sec
