@@ -10,8 +10,14 @@
 FARMODE .set 4
 
 ; ---------- kleine Helfer dieser Bank ----------
-x4_put: JSLF xf_vt_put          ; Zeichen A ins Vollbild-Terminal
+x4_put: pha                     ; Zeichen A ins Vollbild-Terminal
+        lda PNCAP               ; CoGS panel, Tools page: a tool's text goes there
+        bne @pn
+        pla
+        JSLF xf_vt_put
         rts
+@pn:    pla
+        jmp pn_out
 x4_cur: JSLF xf_vt_cur          ; Cursor an (A=1) / aus (A=0)
         rts
 x4_nl:  lda #13

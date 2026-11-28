@@ -1,11 +1,13 @@
 ; ================================================================
 ; GS/OS95 CoGS fork: the CoGS card's panel (window kind 29), XCODE4
-; Start > Settings > CoGS. Four pages in the look of a 95 property sheet:
+; Start > Settings > CoGS. Five pages in the look of a 95 property sheet:
 ;   Status  the card, its network and its addresses
 ;   Wi-Fi   the networks the card sees; pick one, type the password, Connect
 ;           (WIFI_JOIN, then WIFI_SAVE so the card keeps it)
 ;   Drives  the card's mount table, one row per drive (read only)
 ;   Clock   the card's clock next to the IIgs clock, and "Set clock"
+;   Tools   the MS-DOS prompt's network commands (ping, trace, DNS lookup,
+;           port check, public address, connection test) with a host field
 ; The card is asked when a page opens and on Refresh, never while drawing.
 ; Its answers are kept in the network buffer bank at $F000-$F5FF (the
 ; Uthernet's UDP buffer, not used with a CoGS card), so the main bank only
@@ -24,15 +26,24 @@ PN_RES  = $F07E                 ; result of WIFI_JOIN / WIFI_SAVE
 PN_PSK  = $F080                 ; the password: length, characters (63)
 PN_REQ  = $F0C0                 ; payload of WIFI_JOIN / WIFI_SAVE (up to 97)
 PN_DATA = $F130                 ; the page's list: the scan reply, or the drives
-PN_DMAX = $F600-PN_DATA
-PN_DREC = 154                   ; one drive: result, unit, length, the URL's first 151
+PN_DMAX = $F5C0-PN_DATA
+PN_DREC = 146                   ; one drive: result, unit, length, the URL's first 143
+PN_HOST = $F5C0                 ; Tools: the host as typed: length, characters (63)
+PN_TLW  = 56                    ; Tools: one line of the result: length, characters (55)
+PN_TLN  = 20                    ; lines kept
+PN_TVIS = 7                     ; lines in the result box
+PN_TPIX = 198                   ; widest line in the box, in dots
+PN_NTAB = 5
 PN_CCLK = PN_DATA               ; clock page: year (2), month, day, hour, minute, second
 PN_GCLK = PN_DATA+8
 PN_VIS  = 6                     ; rows in the Wi-Fi list
 
         .pushseg
         .segment "BSS"
-PNTAB:  .res 2                  ; page 0..3
+PNTAB:  .res 2                  ; page 0..4
+PNCAP:  .res 2                  ; 1: a tool runs, x4_put sends its text to pn_out
+PNTOOL: .res 2                  ; the tool Return and Run start
+PNOPEN: .res 2                  ; the result's last line is still being written
 PNCARD: .res 2                  ; 0 the card is there, 1 none, 2 the network runs on another card
 PNVAL:  .res 2                  ; the page's answers are in the buffer
 PNN:    .res 2                  ; rows in the list
@@ -257,7 +268,12 @@ pn_load:
         cmp #2
         bne *+5
         jmp pn_ld2
+        cmp #3
+        bne *+5
         jmp pn_ld3
+        stz PNOPEN              ; Tools: nothing to ask, the result box is empty
+        inc PNVAL
+        rts
 pn_ld0: PNCMD $00, PN_PING, 4
         bcs pn_lde
         PNCMD $01, PN_STAT, 9
@@ -486,7 +502,12 @@ xf_pn_open:
 @c:     ldy #PN_PSK             ; no password typed yet
         lda #0
         jsr pn_wr
-@w:     jsr pn_load
+        ldy #PN_HOST            ; and no host
+        lda #0
+        jsr pn_wr
+@w:     stz PNCAP
+        stz PNTOOL
+        jsr pn_load
         jsr pn_find             ; already open: to the front
         bcc @new
         pha
@@ -641,7 +662,7 @@ pn_draw:
         jsr pn_tab
 @tn:    inc PNI
         lda PNI
-        cmp #4
+        cmp #PN_NTAB
         bcc @t
         lda PNTAB
         sta PNI
@@ -687,7 +708,11 @@ pn_draw:
         bne @p3
         jsr pn_pg2
         bra @msg
-@p3:    jsr pn_pg3
+@p3:    cmp #3
+        bne @p4
+        jsr pn_pg3
+        bra @msg
+@p4:    jsr pn_pg4
 @msg:   lda PNMSG               ; the line at the bottom of the page
         bne *+3
         rts
@@ -712,18 +737,19 @@ pn_draw:
         jmp cb_draw
 
 ; tab PNI
-pn_tabx: .word WX+6, WX+60, WX+114, WX+168
-pn_tabt: .addr pn_t0, pn_t1, pn_t2, pn_t3
-pn_tabe: .addr pn_t0_en, pn_t1_en, pn_t2_en, pn_t3_en
+pn_tabx: .word WX+6, WX+50, WX+88, WX+146, WX+184
+pn_tabw: .word 42, 36, 56, 36, 38
+pn_tabt: .addr pn_t0, pn_t1, pn_t2, pn_t3, pn_t4
+pn_tabe: .addr pn_t0_en, pn_t1_en, pn_t2_en, pn_t3_en, pn_t4_en
 pn_tab: lda PNI
         asl
         tax
         TBL pn_tabx
         sta PNX
+        TBL pn_tabw
+        sta PNW
         lda #WY+19
         sta PNY
-        lda #52
-        sta PNW
         lda #11
         sta PNHT
         lda PNI
@@ -733,7 +759,9 @@ pn_tab: lda PNI
         dec PNX
         lda #WY+17
         sta PNY
-        lda #56
+        lda PNW
+        clc
+        adc #4
         sta PNW
         lda #13
         sta PNHT
@@ -848,7 +876,12 @@ pn_btn: pha
         lda #pn_brf
         ldx #pn_brf_en
         ldy PNTAB
-        cpy #1
+        cpy #4
+        bne @a1
+        lda #pn_brun            ; Tools: the button starts the tool
+        ldx #pn_brun_en
+        bra @s
+@a1:    cpy #1
         bne @s
         lda #pn_bsc
         ldx #pn_bsc_en
@@ -1536,6 +1569,567 @@ pn_date:
         tay
         jmp pn_rd
 
+; ---------- page 4: Tools ----------
+; The MS-DOS prompt's network commands (doscogs.inc), started from here.
+; The host field is the command's argument; while a tool runs, x4_put
+; hands every character to pn_out, which keeps the text as lines in the
+; buffer bank (PN_DATA, PN_TLN records of PN_TLW bytes) and shows them
+; in the box
+pn_tbx: .word WX+10, WX+47, WX+84, WX+121, WX+158, WX+195
+pn_tbt: .addr pn_tl0, pn_tl1, pn_tl2, pn_tl3, pn_tl4, pn_tl5
+pn_tbe: .addr pn_tl0, pn_tl1, pn_tl2, pn_tl3, pn_tl4_en, pn_tl5
+pn_ttab: .addr c_ping, c_tracert, c_nslook, c_port, c_myip, c_nettest
+; the MS-DOS texts' umlauts and the font's: code there, code here
+pn_cp:  .byte $84,$80, $94,$81, $81,$82, $8E,$83, $99,$84, $9A,$85, $E1,$86, 0,0
+; button of tool A
+pn_trect:
+        asl
+        tax
+        TBL pn_tbx
+        sta RX
+        lda #WY+49
+        sta RY
+        lda #35
+        sta RW
+        lda #13
+        sta RH
+        rts
+; line A of the result -> A = its record in the buffer bank (PN_TLW = 56)
+pn_tlast:
+        lda PNN
+        dec a
+pn_trec:
+        asl
+        asl
+        asl
+        sta PNY
+        asl
+        asl
+        asl
+        sec
+        sbc PNY
+        clc
+        adc #PN_DATA
+        rts
+pn_pg4: PTX WX+10, WY+36, pn_l_host
+        RECT WX+44,WY+33,186,13
+        jsr cal_sunk
+        jsr cb_clr
+        ldy #PN_HOST
+        jsr pn_rd
+        sta PNQ                 ; length; the last 28 are shown
+        stz PNK
+        cmp #29
+        bcc @hc
+        sbc #28
+        sta PNK
+@hc:    lda PNK
+        cmp PNQ
+        bcs @hd
+        clc
+        adc #PN_HOST+1
+        tay
+        jsr pn_rd
+        jsr cb_ch
+        inc PNK
+        bra @hc
+@hd:    lda #BLACK
+        CALL setcolor
+        lda #WX+47
+        sta SX
+        lda #WY+36
+        sta SY
+        jsr cb_draw
+        jsr cb_wid              ; the cursor after the text
+        clc
+        adc #WX+48
+        sta RX
+        lda #WY+35
+        sta RY
+        lda #1
+        sta RW
+        lda #9
+        sta RH
+        lda #BLACK
+        jsr pn_fill
+        stz PNI                 ; the tools; the picked one is shown pressed
+@tb:    lda PNI
+        jsr pn_trect
+        lda #0
+        ldx PNI
+        cpx PNTOOL
+        bne *+5
+        lda #1
+        jsr cal_bev
+        jsr cb_clr
+        lda PNI
+        asl
+        tax
+        lda LANG
+        beq @de
+        TBL pn_tbe
+        bra @go
+@de:    TBL pn_tbt
+@go:    jsr cb_s
+        lda #BLACK
+        CALL setcolor
+        lda #WY+52
+        sta SY
+        lda PNI
+        asl
+        tax
+        TBL pn_tbx
+        clc
+        adc #17
+        ldx PNI
+        cpx PNTOOL
+        bne @up
+        inc a                   ; pressed: one dot to the right and down
+        inc SY
+@up:    jsr cb_ctr
+        inc PNI
+        lda PNI
+        cmp #6
+        bcc @tb
+        RECT WX+10,WY+65,207,76 ; the result
+        jsr cal_sunk
+        lda PNN
+        ora PNCAP
+        bne @ls
+        lda #DKGRAY             ; nothing yet: what the page is for
+        CALL setcolor
+        lda #WX+13
+        sta SX
+        lda #WY+68
+        sta SY
+        jsr cb_clr
+        lda #pn_thint
+        ldx #pn_thint_en
+        jsr cb_sl
+        jsr cb_draw
+        lda #WX+13
+        sta SX
+        lda #WY+78
+        sta SY
+        jsr cb_clr
+        lda #pn_thin2
+        ldx #pn_thin2_en
+        jsr cb_sl
+        jmp cb_draw
+@ls:    stz PNI
+@ln:    lda PNI
+        clc
+        adc PNTOP
+        cmp PNN
+        bcs @lx
+        jsr pn_trec
+        sta PNK
+        tay
+        jsr pn_rd
+        sta PNQ
+        jsr cb_clr
+@lc:    lda PNQ
+        beq @ld
+        inc PNK
+        ldy PNK
+        jsr pn_rd
+        jsr cb_ch
+        dec PNQ
+        bra @lc
+@ld:    lda #BLACK
+        CALL setcolor
+        lda #WX+13
+        sta SX
+        lda PNI                 ; ten dots a line
+        asl
+        sta SY
+        asl
+        asl
+        clc
+        adc SY
+        clc
+        adc #WY+68
+        sta SY
+        jsr cb_draw
+        inc PNI
+        lda PNI
+        cmp #PN_TVIS
+        bcc @ln
+@lx:    lda PNN                 ; more than fit: two small arrows
+        cmp #PN_TVIS+1
+        bcs *+3
+        rts
+        RECT WX+219,WY+65,11,11
+        lda #0
+        jsr cal_bev
+        PFILL WX+224,WY+68,1,1,BLACK
+        PFILL WX+223,WY+69,3,1,BLACK
+        PFILL WX+222,WY+70,5,1,BLACK
+        PFILL WX+221,WY+71,7,1,BLACK
+        RECT WX+219,WY+130,11,11
+        lda #0
+        jsr cal_bev
+        PFILL WX+221,WY+133,7,1,BLACK
+        PFILL WX+222,WY+134,5,1,BLACK
+        PFILL WX+223,WY+135,3,1,BLACK
+        PFILL WX+224,WY+136,1,1,BLACK
+        rts
+
+; start tool PNTOOL with the host field as its argument
+pn_run: lda PNCARD
+        beq *+3
+        rts
+        ldy #PN_HOST
+        jsr pn_rd
+        sta DSLN_
+        stz DSA_
+        ldx #0
+@c:     cpx DSLN_
+        bcs @cd
+        phx
+        txa
+        clc
+        adc #PN_HOST+1
+        tay
+        jsr pn_rd
+        plx
+        sep #$20
+        sta DSLINE_,x
+        rep #$20
+        jsr d_upc
+        sep #$20
+        sta DSUP_,x
+        rep #$20
+        inx
+        bra @c
+@cd:    stz PNN
+        stz PNTOP
+        stz PNOPEN
+        lda #1
+        sta PNCAP
+        CALL redraw_win
+        lda PNTOOL
+        asl
+        tax
+        jsr (pn_ttab,x)
+        lda #10                 ; the last line is done
+        jsr pn_out
+        stz PNCAP
+        stz DSLN_
+        CALL redraw_win
+        rts
+
+; a character of the tool's text (from x4_put while PNCAP is set). X, Y and
+; the pointers a command may hold across a character stay as they were
+pn_out: phx
+        phy
+        and #$00FF
+        sta PNC
+        lda PSRC
+        pha
+        lda PSRC+2
+        pha
+        lda PDST
+        pha
+        lda PDST+2
+        pha
+        lda LP2
+        pha
+        lda LP2+2
+        pha
+        jsr pn_out1
+        pla
+        sta LP2+2
+        pla
+        sta LP2
+        pla
+        sta PDST+2
+        pla
+        sta PDST
+        pla
+        sta PSRC+2
+        pla
+        sta PSRC
+        ply
+        plx
+        rts
+pn_out1:
+        lda PNC
+        cmp #10
+        bne @c
+        lda PNOPEN              ; end of a line; empty lines are left out
+        beq @r
+        stz PNOPEN
+        jsr pn_tlast
+        tay
+        jsr pn_rd
+        beq @e
+        jmp pn_tshow
+@e:     dec PNN                 ; opened by a break, nothing came after
+@r:     rts
+@c:     cmp #$20
+        bcc @r                  ; no other control characters
+        cmp #$7F
+        bcc @ok
+        ldx #0                  ; an umlaut of the MS-DOS texts
+@u:     TBL pn_cp
+        sta PNP
+        and #$00FF
+        beq @uq
+        cmp PNC
+        beq @uf
+        inx
+        inx
+        bra @u
+@uq:    lda #'?'
+        bra @us
+@uf:    lda PNP
+        xba
+        and #$00FF
+@us:    sta PNC
+@ok:    lda PNOPEN
+        bne @o
+        lda PNC
+        cmp #' '
+        beq @r                  ; no spaces at the start of a line
+        jsr pn_tnew
+@o:     jsr pn_tlast
+        sta PNK
+        tay
+        jsr pn_rd
+        cmp #PN_TLW-1
+        bcc @ap
+        stz PNOPEN              ; the record is full: the next line
+        bra @ok
+@ap:    inc a
+        sta PNQ                 ; the line's new length
+        ldy PNK
+        jsr pn_wr
+        lda PNK
+        clc
+        adc PNQ
+        tay
+        lda PNC
+        jsr pn_wr
+        lda PNK                 ; does it still fit the box?
+        sta PDST
+        lda NWB
+        sta PDST+2
+        JSLF xf_ui_w2
+        cmp #PN_TPIX+1
+        bcs @wr
+        rts
+; too wide: break at a space in the line's last 16 characters, or before
+; the last character. PNP = characters that stay, PNJ = 1 a space is dropped
+@wr:    lda PNQ
+        dec a
+        sta PNP
+        stz PNJ
+        lda PNQ
+        sta PNI
+        ldx #16
+@sp:    lda PNI
+        cmp #2
+        bcc @brk
+        clc
+        adc PNK
+        tay
+        jsr pn_rd
+        cmp #' '
+        beq @fs
+        dec PNI
+        dex
+        bne @sp
+        bra @brk
+@fs:    lda PNI
+        dec a
+        sta PNP
+        inc PNJ
+@brk:   ldy PNK
+        lda PNP
+        jsr pn_wr
+        jsr pn_tnew             ; the new line is the record after the old one
+        jsr pn_tlast
+        sta PNK
+        lda PNP
+        clc
+        adc PNJ
+        sta PNI                 ; characters done in the old line
+        stz PNX                 ; length of the new one
+@cp:    lda PNI
+        cmp PNQ
+        bcs @cd
+        inc PNI
+        lda PNK
+        sec
+        sbc #PN_TLW
+        clc
+        adc PNI
+        tay
+        jsr pn_rd
+        pha
+        inc PNX
+        lda PNK
+        clc
+        adc PNX
+        tay
+        pla
+        jsr pn_wr
+        bra @cp
+@cd:    ldy PNK
+        lda PNX
+        jsr pn_wr
+        jmp pn_tshow
+; a new, empty line at the end of the result. With PN_TLN lines the first goes
+pn_tnew:
+        lda PNN
+        cmp #PN_TLN
+        bcc @room
+        ldy #PN_DATA
+@mv:    phy
+        tya
+        clc
+        adc #PN_TLW
+        tay
+        jsr pn_rd
+        ply
+        jsr pn_wr
+        cpy #PN_DATA+PN_TLW*(PN_TLN-1)
+        bcc @mv
+        dec PNN
+@room:  inc PNN
+        jsr pn_tlast
+        tay
+        lda #0
+        jsr pn_wr
+        lda #1
+        sta PNOPEN
+        rts
+; a line is done: the last lines into sight, and only the box drawn again
+pn_tshow:
+        stz PNTOP
+        lda PNN
+        sec
+        sbc #PN_TVIS
+        bcc @t
+        sta PNTOP
+@t:     lda NWIN
+        dec a
+        CALL recaddr
+        sta PB
+        ldy #R_X
+        lda (PB),y
+        clc
+        adc #10
+        sta KL
+        clc
+        adc #207
+        sta KR
+        ldy #R_Y
+        lda (PB),y
+        clc
+        adc #65
+        sta KT
+        clc
+        adc #76
+        sta KB
+        CALL redraw_rect
+        rts
+
+; a click on the Tools page
+pn_tclick:
+        stz PNI
+@t:     lda PNI
+        jsr pn_trect
+        CALL inrect
+        bcs @hit
+        inc PNI
+        lda PNI
+        cmp #6
+        bcc @t
+        lda PNN
+        cmp #PN_TVIS+1
+        bcc @r
+        HIT WX+219,WY+65,11,11
+        bcc @dn
+        lda PNTOP
+        beq @r
+        dec PNTOP
+        bra @rd
+@dn:    HIT WX+219,WY+130,11,11
+        bcc @r
+        lda PNTOP
+        clc
+        adc #PN_TVIS
+        cmp PNN
+        bcs @r
+        inc PNTOP
+@rd:    CALL redraw_win
+@r:     rtl
+@hit:   lda PNI
+        sta PNTOOL
+        jsr pn_run
+        rtl
+; a key on the Tools page (A): Return starts the tool, up and down move the
+; result, Delete takes a character off the host, the rest is typed into it
+pn_tkey:
+        ldx PNCARD
+        beq @c
+        cmp #$0D
+        bne @r
+        CALL close_win
+@r:     rtl
+@c:     cmp #$0D
+        bne @k1
+        jsr pn_run
+        rtl
+@k1:    cmp #$0B
+        bne @k2
+        lda PNTOP
+        beq @r
+        dec PNTOP
+        bra @rd
+@k2:    cmp #$0A
+        bne @k3
+        lda PNTOP
+        clc
+        adc #PN_TVIS
+        cmp PNN
+        bcs @r
+        inc PNTOP
+@rd:    CALL redraw_win
+        rtl
+@k3:    sta PNK
+        ldy #PN_HOST
+        jsr pn_rd
+        sta PNQ
+        lda PNK
+        cmp #$7F
+        bne @k4
+        lda PNQ
+        beq @r
+        dec a
+        ldy #PN_HOST
+        jsr pn_wr
+        bra @rd
+@k4:    cmp #$20
+        bcc @r
+        cmp #$7F
+        bcs @r
+        lda PNQ
+        cmp #63
+        bcs @r
+        inc a
+        ldy #PN_HOST
+        jsr pn_wr
+        lda PNQ
+        clc
+        adc #PN_HOST+1
+        tay
+        lda PNK
+        jsr pn_wr
+        bra @rd
+
 ; ---------- actions ----------
 ; show page A
 pn_settab:
@@ -1549,12 +2143,15 @@ pn_settab:
 pn_next:
         lda PNTAB
         inc a
-        and #3
+        cmp #PN_NTAB
+        bcc pn_settab
+        lda #0
         bra pn_settab
 pn_prev:
         lda PNTAB
+        bne *+5
+        lda #PN_NTAB
         dec a
-        and #3
         bra pn_settab
 ; Refresh, or Scan on the Wi-Fi page
 pn_refresh:
@@ -1734,10 +2331,10 @@ pn_click:
         tax
         TBL pn_tabx
         sta RX
+        TBL pn_tabw
+        sta RW
         lda #WY+17
         sta RY
-        lda #52
-        sta RW
         lda #13
         sta RH
         CALL inrect
@@ -1749,7 +2346,7 @@ pn_click:
 @tr:    rtl
 @tn:    inc PNI
         lda PNI
-        cmp #4
+        cmp #PN_NTAB
         bcc @t
         stz PNI                 ; a button
 @b:     lda PNI
@@ -1773,7 +2370,12 @@ pn_click:
         rtl
 @b0:    cmp #0
         bne @b1
-        jsr pn_refresh
+        lda PNTAB
+        cmp #4
+        bne @brf
+        jsr pn_run
+        rtl
+@brf:   jsr pn_refresh
         rtl
 @b1:    lda PNTAB
         cmp #1
@@ -1787,6 +2389,9 @@ pn_click:
         lda PNVAL
         beq @r
         lda PNTAB
+        cmp #4
+        bne *+5
+        jmp pn_tclick
         cmp #1
         beq @wifi
         cmp #2
@@ -1874,7 +2479,8 @@ pn_rowof:
 ; Esc closes, the arrows left/right change the page, up/down move in
 ; the list. On the Wi-Fi page what is typed goes to the password, Delete
 ; takes a character away and Return connects. Elsewhere Return closes, R
-; is Refresh and on the Clock page S is Set clock
+; is Refresh and on the Clock page S is Set clock. The Tools page has its
+; own keys (pn_tkey)
 pn_key: lda KEYC
         and #$00FF
         cmp #$1B
@@ -1889,7 +2495,11 @@ pn_key: lda KEYC
         bne @k3
         jsr pn_prev
         rtl
-@k3:    cmp #$0B
+@k3:    ldx PNTAB
+        cpx #4
+        bne *+5
+        jmp pn_tkey
+        cmp #$0B
         bne @k4
         lda PNSEL
         beq @r
@@ -2015,6 +2625,23 @@ pn_gear:
         PSTR pn_t2_en, "Drives"
         PSTR pn_t3, "Uhr"
         PSTR pn_t3_en, "Clock"
+        PSTR pn_t4, "Tools"
+        PSTR pn_t4_en, "Tools"
+        PSTR pn_brun, "Start"
+        PSTR pn_brun_en, "Run"
+        PSTR pn_l_host, "Host:"
+        PSTR pn_l_host_en, "Host:"
+        PSTR pn_tl0, "Ping"
+        PSTR pn_tl1, "Trace"
+        PSTR pn_tl2, "DNS"
+        PSTR pn_tl3, "Port"
+        PSTR pn_tl4, "IP"
+        PSTR pn_tl4_en, "My IP"
+        PSTR pn_tl5, "Test"
+        PSTR pn_thint, "Rechner eingeben, dann ein Werkzeug w", $80, "hlen."
+        PSTR pn_thint_en, "Type a host, then pick a tool."
+        PSTR pn_thin2, "Port: Rechner und Port, z. B. a2cogs.com 443"
+        PSTR pn_thin2_en, "Port: host and port, like a2cogs.com 443"
         PSTR pn_bok, "OK"
         PSTR pn_brf, "Neu laden"
         PSTR pn_brf_en, "Refresh"

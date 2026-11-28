@@ -34,7 +34,17 @@ def panel():                                        # Start > Settings, then the
     key(0x0D)
 # where things are on the screen: the window is 240 wide at x 40, y 8
 WX0, WY0 = 40, 8
-def tab(n): click(WX0 + 6 + 54 * n + 26, WY0 + 24)
+TABX, TABW = [6, 50, 88, 146, 184], [42, 36, 56, 36, 38]
+def tab(n): click(WX0 + TABX[n] + TABW[n] // 2, WY0 + 24)
+def tool(n): click(WX0 + 10 + 37 * n + 17, WY0 + 55)
+def lines():                                        # the Tools page's result, as kept in the buffer
+    r = []
+    for i in range(w('PNN')):
+        o = 0xF130 + 56 * i
+        r.append(buf(o + 1, buf(o)[0]).decode('latin1'))
+    return r
+def has(t): return t in ' '.join(lines())            # a long line is broken at a space
+def cnt(t): return sum(1 for x in lines() if t in x)
 def button(n): click(WX0 + 62 + 60 * n + 27, WY0 + 158)
 
 cpu = boot(); settle()
@@ -137,15 +147,81 @@ key(ord('s')); check(w('PNMSG') == 8, 'S is Set clock')
 
 # English, and the keys
 cpu.wr16(cpu.D + 0x54, 1); card.ltime = (1, 0, T0)
+key(0x15); check(w('PNTAB') == 4, 'arrow right from Clock: Tools')
 key(0x15); check(w('PNTAB') == 0, 'arrow right from the last page: Status')
 pic('panel-status-en')
-key(0x08); check(w('PNTAB') == 3, 'arrow left: Clock')
+key(0x08); key(0x08); check(w('PNTAB') == 3, 'arrow left twice: Clock')
 pic('panel-clock-en')
 key(0x08); pic('panel-drives-en')
 card.nets = [(-48, 1, b'Labor'), (-71, 1, b'Gast'), (-83, 0, b'Cafe offen')]
 key(0x08); pic('panel-wifi-en')
 key(0x1B); check(w('WIN') != 29, 'Esc closes')
 cpu.wr16(cpu.D + 0x54, 0)
+
+# Tools: the MS-DOS prompt's network commands, started from the panel
+H = b'HTTP/1.0 200 OK\r\nContent-Type: text/plain\r\n\r\n'
+net.dns['example.com'] = '93.184.216.34'
+net.pages[('93.184.216.34', 80, '/')] = H + b'ok'
+net.pages[('93.184.216.34', 443, '/')] = H + b'ok'
+net.dns['icanhazip.com'] = '104.16.184.241'
+net.pages[('104.16.184.241', 80, '/')] = H + b'203.0.113.9\n'
+card.more['example.com'] = ['93.184.216.35']
+card.routes['example.com'] = ['192.168.2.1', '10.0.0.1', None, '62.1.2.3']
+def skipsec(op):                                    # PING waits a second between echoes: move the clock on
+    if op in (0x0C, 0x0D): twbase.cpu.tickofs = getattr(twbase.cpu, 'tickofs', 0) + 60
+card.hook = skipsec
+panel(); tab(4)
+check(w('WIN') == 29 and w('PNTAB') == 4 and w('PNVAL') == 1 and w('PNN') == 0, 'Tools page (tab %d)' % w('PNTAB'))
+pic('panel-tools-de')
+key(0x0D); print(lines())
+check(w('PNN') == 1 and not any(x[0] == 'cicmp' for x in net.log), 'Return with no host: the command says what it needs, nothing is sent')
+typ('Example.com')
+check(buf(0xF5C0, 12) == b'\x0bExample.com', 'typing goes to the host field')
+key(0x7F); typ('m')
+net.log.clear(); key(0x0D); print('\n'.join(lines()))
+check(cnt('Antwort von 93.184.216.34: Zeit=') == 4 and has('example.com [93.184.216.34]:'), 'Return: PING, four echoes in the box')
+check(has('Gesendet = 4, Empfangen = 4') and has('Mittelwert = '), 'PING: the statistics')
+check(w('PNCAP') == 0 and w('DOSON') == 0 and w('VTON') == 0, 'afterwards the text goes to the MS-DOS prompt again, which is not open')
+check(w('PNTOP') == max(0, w('PNN') - 7), 'the last lines are in sight (%d of %d)' % (w('PNTOP'), w('PNN')))
+pic('panel-tools-ping-de')
+t = w('PNTOP'); key(0x0B); check(w('PNTOP') == t - 1, 'arrow up moves the result')
+click(WX0 + 224, WY0 + 135); check(w('PNTOP') == t, 'the small arrow moves it down again')
+tool(1); print('\n'.join(lines()))
+check(w('PNTOOL') == 1 and has('62.1.2.3') and has('93.184.216.34') and has('Ablaufverfolgung beendet'), 'Trace')
+check(any(x.startswith('3 ') and '*' in x for x in lines()), 'Trace: the silent hop')
+pic('panel-tools-trace-de')
+tool(2); print('\n'.join(lines()))
+check(has('Server:') and has('93.184.216.34') and has('93.184.216.35'), 'DNS: both addresses')
+tool(3); print('\n'.join(lines()))
+check(has('Port 80 auf 93.184.216.34 ist offen'), 'Port: 80 when none is typed')
+typ(' 25'); button(0); print('\n'.join(lines()))
+check(w('PNTOOL') == 3 and has('Port 25 ist geschlossen'), 'Start runs the picked tool again, with the port typed after the host')
+pic('panel-tools-port-de')
+tool(4); print('\n'.join(lines()))
+check(has('192.168.2.77') and has('203.0.113.9'), 'IP: the address here and the public one')
+tool(5); print('\n'.join(lines()))
+check(has('DNS') and has('TCP, Port 80') and has('TLS, Port 443') and cnt('in Ordnung') == 3, 'Test: DNS, TCP and TLS')
+pic('panel-tools-test-de')
+card.seen[0x0D] = 0                                 # Esc while a tool runs stops it and leaves the panel open
+card.after[0x0D] = (3, lambda: twbase.cpu.events.append((3, 300, 20, 0x1B, 0)))
+for i in range(14): key(0x7F)
+typ('-t example.com'); setw('PNTOOL', 0); key(0x0D); del card.after[0x0D]   # Return: the emulator hands out events in order, a click's mouse-up would be in front of the Esc
+check(w('WIN') == 29 and w('PNCAP') == 0 and has('Ping-Statistik'), 'Esc stops a running tool, the panel stays')
+key(0x08); check(w('PNTAB') == 3, 'arrow left: Clock')
+key(0x15); check(w('PNTAB') == 4 and w('PNN') == 0 and buf(0xF5C0)[0] == 14, 'back on Tools: the host is kept, the result is gone')
+cpu.wr16(cpu.D + 0x54, 1)
+pic('panel-tools-en')
+for i in range(14): key(0x7F)
+typ('example.com')
+tool(0); print('\n'.join(lines()))
+check(cnt('Reply from 93.184.216.34: time=') == 4 and has('Packets: Sent = 4'), 'PING in English')
+pic('panel-tools-ping-en')
+tool(1); pic('panel-tools-trace-en')
+tool(5); pic('panel-tools-test-en')
+for x in lines(): check(len(x) <= 55, 'a line fits its record')
+cpu.wr16(cpu.D + 0x54, 0)
+card.hook = None
+key(0x1B); check(w('WIN') != 29, 'Esc closes')
 
 # the card stops answering
 panel()
@@ -166,6 +242,7 @@ pic('panel-noanswer')
 button(2); check(w('WIN') != 29, 'OK closes')
 
 # no card, and the network on another card
+setw('NSTATE', 0); setw('NCARD', 0)                  # the tools started the network; this is a machine without the card
 there[0] = False
 panel()
 check(w('WIN') == 29 and w('PNCARD') == 1, 'no card in the machine: the panel says so (%d)' % w('PNCARD'))
