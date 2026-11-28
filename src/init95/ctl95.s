@@ -114,11 +114,7 @@ wwalk:  lda CP                  ; Port -> Fensterdatensatz, wCtls bei 202
         lda [CP],y
         jsr procfor             ; Knopf/Ankreuzfeld -> eigene Prozedur, sonst C=1
         bcs @n
-@k:     ldy #20                 ; eigene Prozedur eintragen
-        sta [CP],y
-        ldy #22
-        lda mybank
-        sta [CP],y
+@k:     jsr setmine             ; eigene Prozedur eintragen
 @n:     ldy #2                  ; naechstes Steuerelement
         lda [CP],y
         sta CN+2
@@ -126,6 +122,71 @@ wwalk:  lda CP                  ; Port -> Fensterdatensatz, wCtls bei 202
         sta CN
         dex
         bne @l
+@x:     rts
+
+; CoGS fork: put our procedure A into the record at CP. The record still
+; holds the original's high word at +22. A control made by NewControl2
+; (high word $8xxx) has to stay an extended control: the Control Manager
+; tells one by bit 31 of ctlProc (IsItSuper), and with that bit gone
+; GetCtlID, GetCtlHandleFromID and TaskMasterDA's control ID all fail, so
+; a desk accessory or control panel that goes by control IDs gets $FFFFFFFF
+; for every button and check box. Bit 31 is kept, and the "procRef is an
+; ID, not a pointer" flag ($1000 in ctlMoreFlags) is cleared while our
+; pointer is in the record. X is kept.
+setmine:
+        ldy #20
+        sta [CP],y
+        ldy #22
+        lda [CP],y
+        and #$8000
+        beq @o
+        ldy #60
+        lda [CP],y
+        and #$EFFF
+        sta [CP],y
+        lda #$8000
+@o:     ora mybank
+        ldy #22
+        sta [CP],y
+        rts
+
+; CoGS fork: the control CH was clicked under TaskMaster (tcont in
+; init95.s). A check box that carries our procedure gets the other value,
+; as TaskMaster does it for Apple's. SetCtlValue draws it through us.
+cktoggle:
+        lda CH
+        ora CH+2
+        beq @x
+        jsr deref
+        ldy #22
+        lda [CP],y
+        and #$7FFF
+        cmp mybank
+        bne @x
+        ldy #20
+        lda [CP],y
+        cmp #.loword(chkproc8)
+        beq @t
+        cmp #.loword(chkproc0)
+        bne @x
+@t:     pha
+        lda CH+2
+        pha
+        lda CH
+        pha
+        ldx #$1A10              ; GetCtlValue
+        jsl $E10000
+        pla
+        beq @one
+        pea $0000
+        bra @set
+@one:   pea $0001
+@set:   lda CH+2
+        pha
+        lda CH
+        pha
+        ldx #$1910              ; SetCtlValue
+        jsl $E10000
 @x:     rts
 
 ; oberes Wort der Originalprozedur A -> eigene Prozedur A, C=0 (C=1: keine)
@@ -220,7 +281,13 @@ btnc:   sta CORIG
         ldy #22
         lda CORIG
         sta [CP],y
-        pha                     ; CallCtlDefProc(Handle, Nachricht, Parameter)
+        lda CORIG               ; CoGS fork: extended control, the original
+        bpl @o1                 ; procRef is an ID again (see setmine)
+        ldy #60
+        lda [CP],y
+        ora #$1000
+        sta [CP],y
+@o1:    pha                     ; CallCtlDefProc(Handle, Nachricht, Parameter)
         pha
         lda CH+2
         pha
@@ -251,17 +318,18 @@ btnc:   sta CORIG
         lda [CP],y
         sta CORIG
         jsr procfor
-        ldy #20
-        sta [CP],y
-        ldy #22
-        lda mybank
-        sta [CP],y
+        jsr setmine
         ; neuer Wert / neue Parameter: Apple hat selbst gezeichnet -> neu
         lda 16,s
         cmp #9
         beq @rd
         cmp #10
-        bne @ret
+        beq @rd
+        cmp #13                 ; CoGS fork: a key the control took (its key
+        bne @ret                ; equivalent). Apple flashed it in its own
+        lda CRES                ; drawing, so ours goes back on top
+        ora CRES+2
+        beq @ret
 @rd:    lda CRES
         pha
         lda CRES+2

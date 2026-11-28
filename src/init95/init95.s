@@ -210,6 +210,12 @@ hook:   cpx #$0917              ; SFGetFile (alt)
         beq @pre
         cpx #$2C15              ; ModalDialog2
         beq @pre
+        cpx #$1D0E              ; TaskMaster    (CoGS fork: check boxes,
+        bne *+5                 ; TaskMasterDA   see tcont)
+        jmp tmhook
+        cpx #$5F0E
+        bne *+5
+        jmp tmhook
         jmp jmlorig
 ; vorab: Knoepfe im vordersten Fenster umstellen (Dialoge, die die
 ; Toolbox intern anlegt, z.B. Standard File oder Alerts)
@@ -280,6 +286,44 @@ hook:   cpx #$0917              ; SFGetFile (alt)
         plp
 jmlorig: .byte $5C, 0, 0, 0
 
+; CoGS fork: TaskMaster / TaskMasterDA, as @hc above, goes on in tcont.
+; The task record's address is kept too
+tmhook: php
+        phb
+        phk
+        plb
+        phy
+        ; stack: 1-2 Y, 3 B, 4 P, 5-7 return, 8-11 task record pointer
+        ldy depth
+        cpy #4*NDEPTH
+        bcs @f
+        lda 5,s
+        sta rets,y
+        lda 7,s
+        and #$00FF
+        sta rets+2,y
+        lda 8,s
+        sta trec,y
+        lda 10,s
+        sta trec+2,y
+        lda #.loword(tcont-1)
+        sta 5,s
+        sep #$20
+        .a8
+        lda mybank
+        sta 7,s
+        rep #$20
+        .a16
+        iny
+        iny
+        iny
+        iny
+        sty depth
+@f:     ply
+        plb
+        plp
+        jmp jmlorig
+
 ; zurueck vom Tool: oben auf dem Stapel liegt der neue Fensterzeiger
 hcont:  php
         phb
@@ -311,6 +355,67 @@ hcont:  php
         jsr redraw
 @ni:    pld
         pla                     ; B (unten) und P (oben)
+        sta savBP
+        ldy depth
+        sep #$20
+        .a8
+        lda rets+2,y
+        pha
+        rep #$20
+        .a16
+        lda rets,y
+        pha
+        lda savBP
+        pha
+        lda savA
+        ldx savX
+        ldy savY
+        plb
+        plp
+        rtl
+
+; CoGS fork: back from TaskMaster / TaskMasterDA, the task code is on top
+; of the stack. After a click in a control TaskMaster turns a check box
+; round itself, but only when ctlProc in the record still names Apple's
+; check box (InvertIfNecessary in the Window Manager). With our procedure
+; in the record it does not, and a program that leaves that to TaskMaster
+; (every control panel does) has a check box that never changes. So it is
+; done here, at the same point, for a check box that carries our procedure.
+tcont:  php
+        phb
+        phk
+        plb
+        rep #$30
+        sta savA
+        stx savX
+        sty savY
+        phd
+        jsr dpc
+        tcd
+        ; stack: 1-2 D, 3 B, 4 P, 5-6 task code
+        lda depth
+        sec
+        sbc #4
+        sta depth
+        tay
+        lda savA
+        bne @ni
+        lda 5,s
+        cmp #$0021              ; wInControl
+        bne @ni
+        lda trec,y
+        sta z:CN
+        lda trec+2,y
+        sta z:CN+2
+        ldy #30                 ; wmTaskData2: the control's handle
+        lda [CN],y
+        sta z:CH
+        ldy #32
+        lda [CN],y
+        sta z:CH+2
+        jsr cktoggle
+@ni:    pld
+        pla
         sta savBP
         ldy depth
         sep #$20
@@ -1906,6 +2011,7 @@ sfdp:   .word 0
 ctdp:   .word 0
 depth:  .word 0
 rets:   .res 4*NDEPTH
+trec:   .res 4*NDEPTH           ; CoGS fork: task record of a TaskMaster call
 savA:   .word 0
 savX:   .word 0
 savY:   .word 0
