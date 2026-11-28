@@ -62,6 +62,20 @@ cmd('cls'); cmd('ping -t example.com'); show()
 del card.after[0x0D]
 check(n('Antwort von') >= 5 and has('Ping-Statistik') and has('Empfangen = '), 'PING -t runs until Esc, then the statistics')
 
+# options behind the host, as Windows takes them (Rob, 11-28: "ping google.com -t" stopped at four)
+card.seen[0x0D] = 0; card.after[0x0D] = (7, esc)
+cmd('cls'); cmd('ping example.com -t'); show()
+del card.after[0x0D]
+check(has('example.com [93.184.216.34]:') and n('Antwort von') >= 6 and has('Ping-Statistik'), 'PING host -t runs until Esc')
+cmd('cls'); cmd('ping example.com -n 2'); show()
+check(has('example.com [93.184.216.34]:') and n('Antwort von') == 2 and has('Gesendet = 2'), 'PING host -n 2')
+cmd('cls'); cmd('ping -n 3 example.com /n 1'); show()
+check(n('Antwort von') == 1 and has('Gesendet = 1'), 'PING: the later option counts')
+cmd('cls'); cmd('ping  example.com   -n   2  '); show()
+check(n('Antwort von') == 2 and has('Gesendet = 2'), 'PING: spaces between the words')
+cmd('cls'); cmd('ping -t')
+check(not has('Statistik') and not has('Antwort von'), 'PING -t with no host asks for one')
+
 cmd('cls'); cmd('ping quiet.test'); show()
 check(n('ms (TCP-Port 80)') == 4 and has('Verloren = 0'), 'PING: TCP port 80 when no echo comes back')
 cmd('cls'); cmd('ping -n 2 dead.test'); show()
@@ -81,6 +95,9 @@ check(any(x.startswith('  1') and x.endswith('192.168.2.1') for x in r) and any(
 check(not any(x == ('ctrace', 'example.com', 6) for x in net.log), 'TRACERT: stops at the target')
 cmd('cls'); cmd('tracert -h 2 example.com')
 check(has('maximal 2 Abschnitte') and not any(x.startswith('  3') for x in scr()), 'TRACERT -h 2')
+
+cmd('cls'); cmd('tracert example.com -h 2')
+check(has('maximal 2 Abschnitte') and not any(x.startswith('  3') for x in scr()), 'TRACERT host -h 2')
 
 cmd('cls'); cmd('nslookup example.com'); show()
 check(has('Server:   192.168.2.1') and has('Name:     example.com') and has('Adresse:  93.184.216.34') and has('Adresse:  93.184.216.35'), 'NSLOOKUP: both addresses')
@@ -120,6 +137,8 @@ cmd('cls'); cmd('ipconfig /all'); show()
 check(has('DNS-Server. . . . . : 192.168.2.1') and any(x.strip() == '9.9.9.9' for x in scr())
       and has('Physische Adresse . : 02-C0-65-10-20-30') and has('Marinetti-Adresse GS: 192.168.2.78')
       and has('Kartenspeicher frei : 212 KB') and has('Offene Verbindungen : 0'), 'IPCONFIG /ALL')
+cmd('cls'); cmd('ipconfig -all')
+check(has('Physische Adresse . : 02-C0-65-10-20-30'), 'IPCONFIG -all')
 render(cpu, 'tdoscogs.png', 3)
 
 twbase.cpu.wr16(twbase.cpu.D + 0x54, 1)            # English

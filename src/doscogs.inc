@@ -84,20 +84,34 @@ c_getn: stz CTNUM
         bra @l
 @r:     rts
 
-; options in front of the host: -t, -n count, -h hops, /all ('-' or '/').
-; DSA_ ends up on the first word that is not an option
+; options: -t, -n count, -h hops, /all ('-' or '/'), in front of the host
+; or behind it ("ping -t host", "ping host -t"). DSA_ ends up on the first
+; word that is not an option
 c_opts: stz CTOPT
         stz CTCNT
         stz CTHOPS
-@l:     ldx DSA_
-        cpx DSLN_
-        bcs @r
+        ldx DSA_
+@l:     jsr c_opt1
+        bcs @h
+        stx DSA_
+        bra @l
+@h:     jsr c_skw               ; past the host
+@l2:    jsr c_opt1
+        bcc @l2
+        rts
+
+; X at an option: it is taken, X is behind it and its spaces, C=0. C=1: no
+; option there
+c_opt1: cpx DSLN_
+        bcs @no
         lda DSUP_,x
         and #$00FF
         cmp #'-'
         beq @o
         cmp #'/'
-        bne @r
+        beq @o
+@no:    sec
+        rts
 @o:     inx
         lda DSUP_,x
         and #$00FF
@@ -126,9 +140,8 @@ c_opts: stz CTOPT
         lda CTNUM
         sta CTHOPS
 @sk:    jsr c_skw
-        stx DSA_
-        bra @l
-@r:     rts
+        clc
+        rts
 
 ; a host is needed. C=1: message printed
 c_need: lda DSA_
