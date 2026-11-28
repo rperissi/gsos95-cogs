@@ -123,6 +123,10 @@ xf_wd_chars:    jsr wd_chars
         rtl
 xf_net_esc:     jsr net_esc
         rtl
+xf_cg_tool:     jsr cg_tool         ; CoGS: one command and its reply (doscogs.inc)
+        rtl
+xf_cg_flush:    jsr cg_flush
+        rtl
 xf_net_tick:    jsr t_now
         rtl
 xf_net_save:    jsr net_save
@@ -564,8 +568,10 @@ net_esc:
         lda EVREC+2
         and #$007F
         cmp #$1B
+        beq @esc
+        cmp #$03                ; Ctrl-C stops too (PING -t in the MS-DOS prompt)
         bne @n
-        lda #1
+@esc:   lda #1
         sta NABORT
 @y:     lda #NE_ABRT
         sta NERR

@@ -8,6 +8,27 @@ class CoGS:
         s.rx = bytearray(); s.inb = bytearray()
         s.socks = {}
         s.certbad = set()          # Rechner mit ungueltigem Zertifikat
+        # network tools (doscogs.inc)
+        s.icmp = True              # False: the card answers ICMP_PING with UNSUPPORTED
+        s.noecho = set()           # addresses that drop ICMP echoes
+        s.filtered = set()         # (address, port) that never answer a connect
+        s.silent = set()           # (address, port): TCP_PING gets no reply frame at all
+        s.waiting = 0              # status reads since such a probe (tests move the clock on)
+        s.more = {}                # host -> further addresses RESOLVE returns
+        s.routes = {}              # host -> hops before the target (None = no answer)
+        s.rtt = [24, 23, 26, 25]   # round trip times handed out in turn
+        s.nrtt = 0
+        s.mac = bytes(6); s.dns2 = bytes(4); s.gsip = None
+        s.after = {}               # op -> (count, function): called after that many of op
+        s.hook = None              # called with every op (tests skip PING's one second wait with it)
+        s.seen = {}
+    def ip4(s, host):
+        ip = s.net.dns.get(host)
+        if ip is None and host.replace('.', '').isdigit(): ip = host
+        return None if ip is None else bytes(int(x) for x in ip.split('.'))
+    def ms(s):
+        v = s.rtt[s.nrtt % len(s.rtt)]; s.nrtt += 1
+        return struct.pack('<H', v)
     def frame(s, op, payload=b''):
         s.rx += bytes([op, len(payload) & 0xFF, len(payload) >> 8]) + payload
     # ---- Register ($C0n0..F) ----
@@ -16,7 +37,9 @@ class CoGS:
         if r == 0:
             if not s.rx: return 0
             b = s.rx[0]; del s.rx[0]; return b
-        if r == 1: return (0x80 if s.rx else 0) | 0x40 | (0x10 if s.link == 2 else 0)
+        if r == 1:
+            if s.waiting and not s.rx: s.waiting += 1
+            return (0x80 if s.rx else 0) | 0x40 | (0x10 if s.link == 2 else 0)
         if r == 5: return 0xA2
         if r == 6: return 0x04
         return 0
@@ -36,16 +59,50 @@ class CoGS:
             s.cmd(op, p)
     def cmd(s, op, p):
         s.net.log.append(('cogs', op))
+        s.seen[op] = s.seen.get(op, 0) + 1
+        if s.hook: s.hook(op)
+        if op in s.after and s.seen[op] == s.after[op][0]: s.after[op][1]()
         if op == 0x00: s.frame(0x80, bytes([1, 31, 4, 0xFF]))
         elif op == 0x08:
             ip = bytes([192, 168, 2, 77]); sub = bytes([255, 255, 255, 0]); gw = bytes([192, 168, 2, 1])
             ssid = b'Labor' if s.wifi else b''
-            s.frame(0x88, bytes([s.link]) + ip + sub + gw + gw + bytes(4) + bytes(6) + bytes([0xC8, len(ssid)]) + ssid + bytes(6))
+            ll = bytes(6) if s.gsip is None else bytes([1, 0]) + s.gsip
+            s.frame(0x88, bytes([s.link]) + ip + sub + gw + gw + s.dns2 + s.mac + bytes([0xC8, len(ssid)]) + ssid + ll)
+        elif op == 0x01:
+            s.frame(0x81, bytes([s.link, 192, 168, 2, 77, 0xC8]) + struct.pack('<H', 212) + bytes([len(s.socks)]))
         elif op == 0x0B:
             host = p.decode(); ip = s.net.dns.get(host)
             s.net.log.append(('cresolve', host))
-            if ip: s.frame(0x8B, bytes([0, 1]) + bytes(int(x) for x in ip.split('.')))
+            if ip is None and host.replace('.', '').isdigit(): ip = host
+            if ip:
+                al = [ip] + s.more.get(host, [])
+                s.frame(0x8B, bytes([0, len(al)]) + b''.join(bytes(int(x) for x in a.split('.')) for a in al))
             else: s.frame(0x8B, bytes([2, 0]))
+        elif op == 0x0C:            # TCP_PING: port, host
+            port = p[0] | p[1] << 8; host = p[2:].decode(); ip = s.ip4(host)
+            s.net.log.append(('ctcpping', host, port))
+            dot = None if ip is None else '.'.join(str(x) for x in ip)
+            if ip is None: s.frame(0x8C, bytes([2, 0, 0, 0, 0, 0, 0]))
+            elif (dot, port) in s.silent: s.waiting = 1
+            elif (dot, port) in s.filtered: s.frame(0x8C, bytes([3, 0, 0]) + ip)
+            elif any(k[0] == dot and k[1] == port for k in s.net.pages): s.frame(0x8C, bytes([0]) + s.ms() + ip)
+            else: s.frame(0x8C, bytes([4, 0, 0]) + ip)
+        elif op == 0x0D:            # ICMP_PING: host
+            host = p.decode(); ip = s.ip4(host)
+            s.net.log.append(('cicmp', host))
+            if not s.icmp: s.frame(0x93, bytes([0xFF, 11, 0]))
+            elif ip is None: s.frame(0x8D, bytes([2, 0, 0, 0, 0, 0, 0]))
+            elif '.'.join(str(x) for x in ip) in s.noecho: s.frame(0x8D, bytes([3, 0, 0]) + ip)
+            else: s.frame(0x8D, bytes([0]) + s.ms() + ip)
+        elif op == 0x0E:            # TRACEROUTE: ttl, host
+            ttl = p[0]; host = p[1:].decode(); ip = s.ip4(host)
+            s.net.log.append(('ctrace', host, ttl))
+            if ip is None: s.frame(0x8E, bytes([2, ttl, 0, 0, 0, 0, 0, 0, 0]))
+            else:
+                hops = s.routes.get(host, ['192.168.2.1'])
+                if ttl > len(hops): s.frame(0x8E, bytes([0, ttl]) + ip + s.ms() + bytes([1]))
+                elif hops[ttl - 1] is None: s.frame(0x8E, bytes([0, ttl, 0, 0, 0, 0, 0, 0, 2]))
+                else: s.frame(0x8E, bytes([0, ttl]) + bytes(int(x) for x in hops[ttl - 1].split('.')) + s.ms() + bytes([0]))
         elif op == 0x10:
             sock, flags, port = p[0], p[1], p[2] | p[3] << 8
             host = p[5:5 + p[4]].decode()

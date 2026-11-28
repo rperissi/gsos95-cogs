@@ -23,7 +23,16 @@ CGBUF:  .res 34
 CGFW:   .res 2                  ; Firmware: Haupt-/Nebennummer
 CGLNK:  .res 2                  ; 2 = verbunden
 CGWIFI: .res 2                  ; 1 = WLAN, 0 = Kabel
+CXOP:   .res 2                  ; cg_tool: command code
+CXPN:   .res 2                  ; bytes from CXPRE sent first (0..4)
+CXPRE:  .res 4
+CXHOST: .res 2                  ; 1 = the name in WB_HOST follows
+CXTMO:  .res 2                  ; ticks to wait for each reply byte
+CXERR:  .res 2                  ; the card's error code from $93 (0 = none)
+CXLEN:  .res 2                  ; length of the reply
+CXI:    .res 2
         .popseg
+CXMAX   = 96                    ; reply bytes kept (in DSBUF_, dos.inc)
 
 ; CoGS im Slot NCSLOT? C=0 ja (nur Lesezugriffe)
 cg_probe:
@@ -564,3 +573,77 @@ cg_poll:
         bra @b
 @ok:    clc
         rts
+
+; ---------- one command, one reply (the network tools in doscogs.inc) ----------
+; CXOP = code, CXPN bytes from CXPRE, then the name in WB_HOST if CXHOST.
+; Waits for the frame CXOP+$80 and keeps its first CXMAX bytes in DSBUF_,
+; length in CXLEN. C=1: NERR is set; CXERR = the card's error code if it
+; answered with ERROR ($93), 0 for a timeout or Esc
+cg_tool:
+        stz CXERR
+        stz CXLEN
+        stz CXI
+        lda CXTMO
+        sta CGTMO
+        ldx CXPN
+        lda CXHOST
+        beq @n
+        jsr net_ptr
+        ldy #WB_HOST
+        lda [PSRC],y
+        and #$00FF
+        clc
+        adc CXPN
+        tax
+@n:     lda CXOP
+        jsr cg_hdr_out
+@p:     ldx CXI
+        cpx CXPN
+        bcs @h
+        lda CXPRE,x
+        jsr cg_put
+        inc CXI
+        bra @p
+@h:     lda CXHOST
+        beq @w
+        jsr cg_host
+@w:     jsr cg_hdr
+        bcs @r
+        lda CGOP
+        eor CXOP
+        cmp #$0080
+        beq @got
+        jsr cg_buf
+        bcs @r
+        lda CGOP
+        cmp #$93
+        bne @w
+        lda CGBUF
+        and #$00FF
+        beq @err
+        cmp #$FF
+        bne @w
+@err:   lda CGBUF+1
+        and #$00FF
+        sta CXERR
+        jsr cg_err
+        sec
+        rts
+@got:   stz CXI
+@g:     lda CXI
+        cmp CGLEN
+        bcs @d
+        jsr cg_get
+        bcs @r
+        ldx CXI
+        cpx #CXMAX
+        bcs @s
+        sep #$20
+        sta DSBUF_,x
+        rep #$20
+@s:     inc CXI
+        bra @g
+@d:     lda CGLEN
+        sta CXLEN
+        clc
+@r:     rts
