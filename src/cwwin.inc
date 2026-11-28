@@ -63,6 +63,7 @@ xf_cw_off:
         stz v_on
         stz v_ask
         stz v_st
+        stz v_oldh
         ENDB
         rtl
 
@@ -95,7 +96,17 @@ xf_cw_load:
         cmp #0
         bne *+5
         jmp @no
-        jsr cw_mem
+        lda USCH                ; a site that turns the engine away: Marc's
+        cmp #2                  ; code fetches it (cw_oldhost)
+        bcs @nold
+        jsr cw_oldhost
+        bcc @nold
+        OWN
+        lda #1
+        sta v_oldh
+        ENDB
+        jmp @no
+@nold:  jsr cw_mem
         bcc *+5
         jmp @no
         jsr cw_setup
@@ -191,6 +202,13 @@ xf_cw_click:
         CALL inrect
         bcc @n1
         OWN
+        lda v_oldh              ; (this site's pages are Marc's either way)
+        ENDB
+        cmp #0
+        beq @sw
+        sec
+        rtl
+@sw:    OWN
         lda v_mode
         eor #1
         sta v_mode
@@ -533,6 +551,78 @@ xf_cw_home:
         bcc @r
 @no:    sec
 @r:     rtl
+; about:start. C=0: there is a CoGS card, PDST = its part of the start
+; page (cwstart.inc, from mkwebstr.py); Marc's page goes on behind it from
+; his lists. C=1: no CoGS card, his page as it is
+xf_cw_stpg:
+        JSLF xf_pn_card
+        bcs @r
+        lda #cw_p_de
+        ldx LANG
+        beq @d
+        lda #cw_p_en
+@d:     jsr cw_own
+        clc
+@r:     rtl
+        .include "cwstart.inc"
+
+; C=1: the host asked for (WB_HOST) is one that turns a present-day
+; browser away. FrogFind and 68k.news answer the engine's User-Agent with
+; "please come back on something older"; with Marc's they work, so his
+; code fetches them. The name itself or anything under it
+cw_oldhost:
+        jsr cw_setup
+        OWN
+        ldx #0
+@n:     lda cw_s_old,x          ; the next name's length
+        and #$00FF
+        beq @no
+        sta v_t
+        ldy #WB_HOST
+        lda [PSRC],y
+        and #$00FF
+        sec
+        sbc v_t
+        bcc @next               ; (the host is shorter than the name)
+        sta v_t2                ; characters in front of the name
+        beq @cmp
+        clc
+        adc #WB_HOST            ; the one before it has to be a dot
+        tay
+        lda [PSRC],y
+        and #$00FF
+        cmp #'.'
+        bne @next
+@cmp:   lda v_t2
+        clc
+        adc #WB_HOST+1
+        tay
+        stx v_t3
+        lda v_t
+        sta v_m
+@c:     inx
+        lda [PSRC],y
+        ora #$20
+        eor cw_s_old,x
+        and #$00FF
+        bne @ne
+        iny
+        dec v_m
+        bne @c
+        ENDB
+        sec
+        rts
+@ne:    ldx v_t3
+@next:  txa
+        sec
+        adc v_t
+        tax
+        bra @n
+@no:    ENDB
+        clc
+        rts
+cw_s_old: .byte 12,"frogfind.com",8,"68k.news",0
+
 ; C=0: the address asked for (WB_TURL) is about:engine
 cw_ishome:
         jsr cw_setup
@@ -1091,11 +1181,11 @@ cw_labrect:
         sta RX
         lda CH
         clc
-        adc #WY-15
+        adc #WY-14              ; (inside the status box: its top line is at WY-15)
         sta RY
         lda #CWLABW
         sta RW
-        lda #10
+        lda #8
         sta RH
         rts
 cw_label:
@@ -1111,12 +1201,13 @@ cw_label:
         adc #2
         sta SX
         lda RY
-        inc a
         sta SY
         lda #BLACK
         CALL setcolor
         OWN
-        lda v_mode
+        lda v_oldh
+        eor #1
+        and v_mode
         ENDB
         cmp #0
         bne @on
@@ -1141,7 +1232,7 @@ cw_stdraw:
         sta RX
         lda CH
         clc
-        adc #WY-15
+        adc #WY-14
         sta RY
         lda CW
         sec
@@ -1152,7 +1243,7 @@ cw_stdraw:
         sec
         sbc #CWLABW
 @w:     sta RW
-        lda #10
+        lda #8
         sta RH
         lda #GRAY
         CALL setcolor
@@ -1160,7 +1251,6 @@ cw_stdraw:
         lda #WX+8
         sta SX
         lda RY
-        inc a
         sta SY
         lda RX                  ; not over the words at the right
         clc
@@ -2793,6 +2883,7 @@ v_keep:   .word 0
 v_st:     .word 0               ; our words are in the status line (2: while a page loads)
 v_save:   .word 0
 v_once:   .word 0               ; the next page is Marc's to fetch (a download)
+v_oldh:   .word 0               ; this page is Marc's: its site turns the engine away
 v_ovf:    .word 0
 v_xd:     .word 0
 v_xc:     .word 0

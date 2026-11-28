@@ -439,9 +439,28 @@ check(asked() == (RQ % 'go') + '&u=about:home' and fw('v_on') == 1, 'about:engin
 check(bstr(0xF800) == b'about:engine' and bstr(0xFD80) == b'about:engine', 'the address line: %r, the title: %r' % (bstr(0xF800), bstr(0xFC00)))
 same('the home page')
 pic('cw_r_home')
+# 16d. FrogFind and 68k.news turn the engine's User-Agent away ("come back on something
+# older"): Marc's browser fetches them, with his
+net.dns['frogfind.com'] = '10.3.3.3'; net.dns['www.frogfind.com'] = '10.3.3.3'; net.dns['68k.news'] = '10.3.3.4'
+net.pages[('10.3.3.3', 80, '/')] = H + b'<title>FrogFind!</title><p>Search the web.</p>'
+net.pages[('10.3.3.3', 80, '/news')] = H + b'<title>FrogNews!</title><p>Headlines.</p>'
+net.pages[('10.3.3.4', 80, '/')] = b'HTTP/1.0 301 Moved\r\nLocation: http://frogfind.com/news\r\n\r\n'
+n1 = len(card.streams)
+typ('frogfind.com'); key(0x0D)
+check(len(card.streams) == n1 and fw('v_on') == 0 and fw('v_oldh') == 1 and bstr(0xFC00) == b'FrogFind!' and w('NLINES') > 0,
+      'frogfind.com: Marc\'s browser fetches it, the card\'s engine is not asked (%r)' % bstr(0xFC00))
+pic('cw_r2_frogfind')
+click(285, 176)
+check(fw('v_mode') == 1 and bstr(0xFC00) == b'FrogFind!', 'a click on the words at the right changes nothing there')
+typ('68k.news'); key(0x0D)
+check(len(card.streams) == n1 and fw('v_on') == 0 and fw('v_oldh') == 1 and bstr(0xFC00) == b'FrogNews!',
+      '68k.news and where it sends the browser: Marc\'s too (%r)' % bstr(0xFC00))
+typ('WWW.FrogFind.com'); key(0x0D)
+check(len(card.streams) == n1 and fw('v_oldh') == 1 and bstr(0xFC00) == b'FrogFind!', 'a name under it, in capitals: the same')
 # 16c. a title with letters the title bar's font has not
 typ('127.0.0.1:%d/dash.html' % SITE); key(0x0D)
 t = bstr(0xFC00)
+check(fw('v_oldh') == 0 and fw('v_mode') == 1, 'the next address is the card\'s again')
 check(fw('v_on') == 1 and len(t) >= 8 and all(32 <= c < 127 for c in t) and t.endswith(b'open'), 'a title past ASCII is plain in the title bar: %r' % t)
 # 17. a card with no engine in it (older firmware): the open is refused and Marc's browser loads the page
 card.web = None

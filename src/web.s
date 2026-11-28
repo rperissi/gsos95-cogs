@@ -2720,23 +2720,34 @@ about_page:
 @ne:    jmp @e
 @st:    jsr net_ptr0
         stz HO
-        lda #w_start
+        stz HPLAIN
+        JSLF xf_cw_stpg         ; (CoGS fork: with a CoGS card its part of the
+        bcs @m                  ; page comes first, then Marc's from the lists on)
+        jsr @feed
+        lda #w_start_s
+        ldx LANG
+        beq @de
+        lda #w_start_en_s
+        bra @de
+@m:     lda #w_start
         ldx LANG
         beq @de
         lda #w_start_en
 @de:    sta PDST
         CBANK
         sta PDST+2
-        stz HPLAIN
-        ldy #0
+        jsr @feed
+        bra @e
+@feed:  ldy #0
 @l:     lda [PDST],y
         and #$00FF
-        beq @e
+        beq @fr
         phy
         jsr raw_c
         ply
         iny
         bra @l
+@fr:    rts
 @e:     lda HO
         sta HE
         stz HR
