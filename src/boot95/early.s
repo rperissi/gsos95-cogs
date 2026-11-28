@@ -20,6 +20,13 @@ early:  php
         lda f:$E19DFE
         cmp #MAGIC
         beq @done
+        sep #$20
+        .a8
+        lda f:$E0C029           ; linear before the picture is loaded to
+        ora #$40                ; $E1/2000 (see boot95x.s)
+        sta f:$E0C029
+        rep #$20
+        .a16
         pha
         pha
         pha

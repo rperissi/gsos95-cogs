@@ -102,6 +102,25 @@ def main():
             v.d[b * 512 + off + 0x20] |= 0x80
             print('inactive: %s' % name)
 
+    # the boot picture files built in this tree (boot95x.s, early.s), when
+    # the image has other bytes. File type, aux type and dates stay
+    here = sys.path[0]
+    for bpath, fn in (('SYSTEM/BOOT95', 'boot95x/BOOT95'), ('SYSTEM/START.GS.OS', 'sys/START.GS.OS.95')):
+        new = open(here + '/' + fn, 'rb').read()
+        e = v.lookup(bpath)
+        if not e:
+            print('not in the image: %s' % bpath); continue
+        if v.read(e[2])[0] == new: continue
+        b, off, _ = e
+        tmpl = bytes(v.d[b * 512 + off:b * 512 + off + 39])
+        v.delete(bpath)
+        folder, name = bpath.rsplit('/', 1)
+        v.add_file(folder, name, tmpl[16], tmpl[31] | tmpl[32] << 8, new, template=tmpl)
+        b2, off2, _ = v.lookup(bpath)
+        v.d[b2 * 512 + off2 + 28:b2 * 512 + off2 + 30] = tmpl[28:30]
+        assert v.read(v.lookup(bpath)[2])[0] == new
+        print('replaced: %s (%d bytes)' % (bpath, len(new)))
+
     d, _ = v.read(v.lookup('SYSTEM/GSOS95')[2])
     assert d == open(app, 'rb').read()
     d, _ = v.read(v.lookup(APPNAME.upper())[2])

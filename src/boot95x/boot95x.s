@@ -20,7 +20,12 @@ start:  php
         .a8
         lda f:$E0C029           ; waehrend des Kopierens: Super-Hires aus
         and #$7F
-        sta f:$E0C029
+        ora #$40                ; and the memory linear before the copy, as
+        sta f:$E0C029           ; QuickDraw does. With bit 6 clear, $E1/2000-
+                                ; 9FFF has the double hi-res layout: a picture
+                                ; copied then is in the wrong cells once Super
+                                ; Hi-Res is on, and shows as colored stripes
+                                ; (real machine and MAME)
         rep #$20
         .a16
         ldx #.loword(pic)       ; Bild nach $E1/2000-$E1/9FFF
